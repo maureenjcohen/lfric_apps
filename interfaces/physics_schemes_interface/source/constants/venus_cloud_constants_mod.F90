@@ -21,8 +21,8 @@
 !!          path), as in Karyu et al. Eq. 4. Number densities follow from p and
 !!          T alone.
 !!
-!!          All functions are elemental and hold no state, so they are safe
-!!          to call from kernels.
+!!          The functions and subroutines are pure and hold no state, so
+!!          they are safe to call from kernels.
 module venus_cloud_constants_mod
 
   use constants_mod, only : r_def, i_def, l_def, PI
