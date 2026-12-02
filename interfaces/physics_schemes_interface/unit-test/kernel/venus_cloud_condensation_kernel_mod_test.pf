@@ -35,6 +35,10 @@ module venus_cloud_condensation_kernel_mod_test
                                                   0.956_r_def, 0.956_r_def /)
   real(r_def), parameter :: tol = 1.0e-12_r_def
 
+  ! Latent heats of H2SO4 and water at 341 K (J kg-1), computed independently
+  real(r_def), parameter :: acid_heat_341  = 8.724515184834942e+05_r_def
+  real(r_def), parameter :: water_heat_341 = 2.340195500000000e+06_r_def
+
 contains
 
   !> Namelist with the spectral file's mode set and Haus et al. (2015)
@@ -175,7 +179,7 @@ contains
       call mode_split( z(i), split )
       @assertEqual( 1.0_r_def, sum( split ), tol )
       do j = 1, 4
-        @assertEqual( answer(j,i), split(j), tol * max( answer(j,i), 1.0e-6_r_def ) )
+        @assertEqual( answer(j,i), split(j), tol * answer(j,i) )
       end do
     end do
 
@@ -234,7 +238,8 @@ contains
   end subroutine test_condensation
 
   !> Too little water: condensation uses all the vapour's water and stops,
-  !> leaving the H2SO4 vapour supersaturated
+  !> leaving the H2SO4 vapour supersaturated; the acid and all the water
+  !> release their latent heat
   @test
   subroutine test_water_limited()
 
@@ -260,11 +265,14 @@ contains
     @assertTrue( sum( acid ) > 0.0_r_def )
     @assertEqual( sulphur_0, h2so4 + sum( acid ), tol * sulphur_0 )
     @assertEqual( water_0, total_water( h2o, acid ), tol * water_0 )
+    @assertEqual( ( acid_heat_341 * sum( acid ) + water_heat_341 * water_0 ) &
+                  / ( cp * exner ), dtheta, 1.0e-10_r_def * abs( dtheta ) )
 
   end subroutine test_water_limited
 
   !> Subsaturated, more cloud than the deficit: every mode loses the same
-  !> fraction, the vapour reaches saturation, and the air cools
+  !> fraction, the vapour reaches saturation, and the air cools by the
+  !> latent heat of the acid and of the droplet water evaporated
   @test
   subroutine test_partial_evaporation()
 
@@ -273,7 +281,7 @@ contains
     implicit none
 
     real(r_def) :: q_sat, h2so4, h2o, acid(4), acid_0(4), dtheta
-    real(r_def) :: sulphur_0, water_0
+    real(r_def) :: sulphur_0, water_0, water_evaporated, answer
     integer(i_def) :: j
 
     call set_config( .true._l_def )
@@ -293,11 +301,16 @@ contains
     end do
     @assertEqual( sulphur_0, h2so4 + sum( acid ), tol * sulphur_0 )
     @assertEqual( water_0, total_water( h2o, acid ), tol * water_0 )
-    @assertTrue( dtheta < 0.0_r_def )
+    water_evaporated = 0.1_r_def * sum( acid_0 * ( 1.0_r_def - acid_fraction ) &
+                                        / acid_fraction )
+    answer = -( acid_heat_341 * 1.0e-7_r_def                             &
+                + water_heat_341 * water_evaporated ) / ( cp * exner )
+    @assertEqual( answer, dtheta, 1.0e-10_r_def * abs( answer ) )
 
   end subroutine test_partial_evaporation
 
-  !> Subsaturated, less cloud than the deficit: all the cloud evaporates
+  !> Subsaturated, less cloud than the deficit: all the cloud evaporates,
+  !> cooling the air by the latent heat of the acid and the droplet water
   @test
   subroutine test_full_evaporation()
 
@@ -306,7 +319,7 @@ contains
     implicit none
 
     real(r_def) :: q_sat, h2so4, h2o, acid(4), dtheta
-    real(r_def) :: sulphur_0, water_0
+    real(r_def) :: sulphur_0, water_0, answer
 
     call set_config( .true._l_def )
     q_sat = h2so4_saturation_mmr( pressure, temperature, -11.695_r_def )
@@ -321,6 +334,11 @@ contains
     @assertEqual( 0.0_r_def, sum( acid ) )
     @assertEqual( sulphur_0, h2so4, tol * sulphur_0 )
     @assertEqual( water_0, h2o, tol * water_0 )
+    answer = -( acid_heat_341 * 1.0e-7_r_def + water_heat_341 * 1.0e-7_r_def &
+                * ( ( 4.0_r_def + 3.0_r_def ) / 3.0_r_def                    &
+                    + ( 2.0_r_def + 1.0_r_def ) * 0.044_r_def / 0.956_r_def ) &
+                / 10.0_r_def ) / ( cp * exner )
+    @assertEqual( answer, dtheta, 1.0e-10_r_def * abs( answer ) )
 
   end subroutine test_full_evaporation
 
@@ -373,8 +391,7 @@ contains
   end subroutine test_latent_heat_off
 
   !> With variable_cp the latent heating uses c_p(T) of the Venus law,
-  !> 900.53 J kg-1 K-1 at 341 K. Latent heats at 341 K computed
-  !> independently: H2SO4 8.7245e5 and water 2.3402e6 J kg-1.
+  !> 900.53 J kg-1 K-1 at 341 K (computed independently)
   @test
   subroutine test_variable_cp()
 
@@ -383,8 +400,6 @@ contains
 
     implicit none
 
-    real(r_def), parameter :: latent_heat_341 = 8.724515184834942e+05_r_def
-    real(r_def), parameter :: water_heat_341  = 2.340195500000000e+06_r_def
     real(r_def), parameter :: cp_341          = 9.005312569841436e+02_r_def
     real(r_def) :: q_sat, h2so4, h2o, acid(4), dtheta, answer, split(4)
 
@@ -397,7 +412,7 @@ contains
     call run_level( h2so4, h2o, acid, dtheta, variable_cp=.true._l_def )
 
     call mode_split( height, split )
-    answer = 1.0e-6_r_def * ( latent_heat_341 + water_heat_341            &
+    answer = 1.0e-6_r_def * ( acid_heat_341 + water_heat_341            &
                               * sum( split * ( 1.0_r_def - acid_fraction ) &
                                      / acid_fraction ) )                  &
              / ( cp_341 * exner )

@@ -142,7 +142,8 @@ contains
 
   end subroutine air_masses
 
-  !> Constant below kz_z_lower and above kz_z_upper, geometric mean midway
+  !> Constant below kz_z_lower and above kz_z_upper, log-linear between:
+  !> a third of the way up, 0.2 * 20**(1/3)
   @test
   subroutine test_eddy_diffusivity()
 
@@ -154,7 +155,7 @@ contains
 
     @assertEqual( 0.2_r_def, eddy_diffusivity( 30.0e3_r_def ), tol )
     @assertEqual( 0.2_r_def, eddy_diffusivity( 45.0e3_r_def ), tol )
-    @assertEqual( sqrt( 0.8_r_def ), eddy_diffusivity( 52.5e3_r_def ), tol )
+    @assertEqual( 5.4288352331898126e-01_r_def, eddy_diffusivity( 50.0e3_r_def ), tol )
     @assertEqual( 4.0_r_def, eddy_diffusivity( 60.0e3_r_def ), tol )
     @assertEqual( 4.0_r_def, eddy_diffusivity( 80.0e3_r_def ), tol )
 
@@ -228,11 +229,14 @@ contains
 
   end subroutine test_long_step_mixes
 
-  !> One layer, two levels, shallow geometry, below kz_z_lower (K = 0.2):
-  !> the backward-Euler step solved by hand. Air masses 1000 and 500 kg m-2,
-  !> exchange coefficient dt rho K / dz = 1000 * 1.5 * 0.2 / 1000 = 0.3 kg m-2.
-  !> The difference q1 - q0 shrinks by 1 + 0.3 (1/1000 + 1/500) and the
-  !> column mass is unchanged.
+  !> One layer, two levels, below kz_z_lower (K = 0.2), deep geometry on a
+  !> planet of radius 10 km so that the shell areas matter: the
+  !> backward-Euler step solved by hand. Shell area factors are 1 at 0 m,
+  !> 1.0816 at 400 m and 1.1664 at 800 m. Air masses 2 * 400 * 1 = 800 and
+  !> 1 * 400 * 1.1664 = 466.56 kg m-2; exchange coefficient
+  !> dt rho K a / dz = 600 * 1.5 * 0.2 * 1.0816 / 800 = 0.24336 kg m-2.
+  !> The difference q1 - q0 shrinks by 1 + 0.24336 (1/800 + 1/466.56) and
+  !> the column mass is unchanged.
   @test
   subroutine test_two_levels()
 
@@ -245,25 +249,27 @@ contains
     integer(i_def) :: map_wth(ndf_wth), map_w3(ndf_w3)
     real(r_def) :: q(2), rho_wth(2), z_wth(2), rho_w3(1), z_w3(1)
     real(r_def) :: difference, q0_answer, q1_answer
+    real(r_def), parameter :: mass_0 = 800.0_r_def, mass_1 = 466.56_r_def
+    real(r_def), parameter :: exchange = 0.24336_r_def
 
     call set_config()
     map_wth = (/ 1, 2 /)
     map_w3  = (/ 1 /)
-    z_wth   = (/ 0.0_r_def, 1000.0_r_def /)
-    z_w3    = (/ 500.0_r_def /)
+    z_wth   = (/ 0.0_r_def, 800.0_r_def /)
+    z_w3    = (/ 400.0_r_def /)
     rho_wth = (/ 2.0_r_def, 1.0_r_def /)
     rho_w3  = (/ 1.5_r_def /)
     q       = (/ 1.0_r_def, 0.0_r_def /)
 
     call venus_cloud_diffusion_code( 1_i_def, q, rho_wth, rho_w3,          &
-                                     z_wth, z_w3, planet_radius,           &
-                                     .true._l_def, 1000.0_r_def,           &
+                                     z_wth, z_w3, 1.0e4_r_def,             &
+                                     .false._l_def, 600.0_r_def,           &
                                      ndf_wth, undf_wth, map_wth,           &
                                      ndf_w3, undf_w3, map_w3 )
 
-    difference = -1.0_r_def / ( 1.0_r_def + 0.3_r_def * ( 1.0_r_def / 1000.0_r_def &
-                                                        + 1.0_r_def / 500.0_r_def ) )
-    q0_answer  = ( 1000.0_r_def - 500.0_r_def * difference ) / 1500.0_r_def
+    difference = -1.0_r_def / ( 1.0_r_def + exchange * ( 1.0_r_def / mass_0 &
+                                                       + 1.0_r_def / mass_1 ) )
+    q0_answer  = ( mass_0 - mass_1 * difference ) / ( mass_0 + mass_1 )
     q1_answer  = q0_answer + difference
 
     @assertEqual( q0_answer, q(1), tol )

@@ -146,7 +146,8 @@ contains
   end subroutine air_masses
 
   !> Cloud at one level only: it moves to the level below at the fall
-  !> speed, in a shallow atmosphere
+  !> speed, in the deep geometry, for the smallest and largest modes. The
+  !> flux through the layer is scaled by the shell area at its W3 point.
   @test
   subroutine test_single_level()
 
@@ -155,31 +156,39 @@ contains
 
     implicit none
 
-    integer(i_def), parameter :: mode = 4
+    integer(i_def), parameter :: modes(2) = (/ 1_i_def, 4_i_def /)
+    real(r_def), parameter :: radius(2)  = (/ 0.30e-6_r_def, 3.65e-6_r_def /)
+    real(r_def), parameter :: sigma(2)   = (/ 1.56_r_def, 1.28_r_def /)
+    real(r_def), parameter :: density(2) = (/ 1675.0_r_def, 1835.0_r_def /)
     real(r_def) :: q(0:nlayers), air_mass(0:nlayers)
     real(r_def) :: z_wth(0:nlayers), z_w3(0:nlayers-1)
     real(r_def) :: rho(0:nlayers), p(0:nlayers), t(0:nlayers)
     real(r_def) :: eta, speed, flux
+    integer(i_def) :: i
 
     call set_config()
-    q(:) = 0.0_r_def
-    q(2) = 1.0e-6_r_def
-
-    call run( q, mode, .true._l_def, 600.0_r_def )
-
     call column( z_wth, z_w3, rho, p, t )
-    call air_masses( .true._l_def, air_mass )
-    eta   = co2_viscosity( t(2) )
-    speed = fall_speed( effective_radius( 3.65e-6_r_def, 1.28_r_def ), &
-                        1835.0_r_def, eta,                             &
-                        co2_mean_free_path( eta, p(2), t(2) ), gravity )
-    flux  = rho(2) * speed * 600.0_r_def * 1.0e-6_r_def
+    call air_masses( .false._l_def, air_mass )
 
-    @assertEqual( 0.0_r_def, q(0) )
-    @assertEqual( flux / air_mass(1), q(1), tol * q(1) )
-    @assertEqual( 1.0e-6_r_def - flux / air_mass(2), q(2), tol * 1.0e-6_r_def )
-    @assertEqual( 0.0_r_def, q(3) )
-    @assertEqual( 0.0_r_def, q(4) )
+    do i = 1, 2
+      q(:) = 0.0_r_def
+      q(2) = 1.0e-6_r_def
+
+      call run( q, modes(i), .false._l_def, 600.0_r_def )
+
+      eta   = co2_viscosity( t(2) )
+      speed = fall_speed( effective_radius( radius(i), sigma(i) ), &
+                          density(i), eta,                         &
+                          co2_mean_free_path( eta, p(2), t(2) ), gravity )
+      flux  = rho(2) * speed * 600.0_r_def * 1.0e-6_r_def          &
+              * ( ( planet_radius + z_w3(1) ) / planet_radius )**2
+
+      @assertEqual( 0.0_r_def, q(0) )
+      @assertEqual( flux / air_mass(1), q(1), tol * q(1) )
+      @assertEqual( 1.0e-6_r_def - flux / air_mass(2), q(2), tol * 1.0e-6_r_def )
+      @assertEqual( 0.0_r_def, q(3) )
+      @assertEqual( 0.0_r_def, q(4) )
+    end do
 
   end subroutine test_single_level
 

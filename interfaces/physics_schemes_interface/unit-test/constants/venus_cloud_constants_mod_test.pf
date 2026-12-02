@@ -171,7 +171,7 @@ contains
   end subroutine test_latent_heat
 
   !> Profile interpolation: linear in height of log10 values, end values
-  !> outside the profile
+  !> outside the profile; interior points a quarter of the way along
   @test
   subroutine test_profile_value()
 
@@ -184,8 +184,9 @@ contains
     real(r_def), parameter :: values(3)  = (/ -6.0_r_def, -4.0_r_def, -8.0_r_def /)
 
     @assertEqual( 1.0e-6_r_def, profile_value( 0.0_r_def,     heights, values ), tol * 1.0e-6_r_def )
-    @assertEqual( 1.0e-5_r_def, profile_value( 15.0e3_r_def,  heights, values ), tol * 1.0e-5_r_def )
-    @assertEqual( 1.0e-6_r_def, profile_value( 30.0e3_r_def,  heights, values ), tol * 1.0e-6_r_def )
+    @assertEqual( 3.1622776601683792e-06_r_def, profile_value( 12.5e3_r_def, heights, values ), &
+                  tol * 3.2e-6_r_def )
+    @assertEqual( 1.0e-5_r_def, profile_value( 25.0e3_r_def,  heights, values ), tol * 1.0e-5_r_def )
     @assertEqual( 1.0e-8_r_def, profile_value( 100.0e3_r_def, heights, values ), tol * 1.0e-8_r_def )
 
   end subroutine test_profile_value

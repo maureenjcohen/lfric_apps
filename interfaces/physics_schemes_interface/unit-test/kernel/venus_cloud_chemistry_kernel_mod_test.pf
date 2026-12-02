@@ -85,8 +85,9 @@ contains
   end subroutine set_config
 
   !> Run the kernel on a one-layer column whose two levels hold the same
-  !> state, and return the lower level.
-  subroutine run_level( so2, so3, h2so4, h2o, cos_zenith )
+  !> state, and return the lower level. Pressure and temperature default to
+  !> the module's 60 km values.
+  subroutine run_level( so2, so3, h2so4, h2o, cos_zenith, p, t )
 
     use venus_cloud_chemistry_kernel_mod, only : venus_cloud_chemistry_code
 
@@ -94,6 +95,7 @@ contains
 
     real(r_def), intent(inout) :: so2, so3, h2so4, h2o
     real(r_def), intent(in)    :: cos_zenith
+    real(r_def), optional, intent(in) :: p, t
 
     integer(i_def), parameter :: nlayers = 1, ndf_wth = 2, undf_wth = 2
     integer(i_def), parameter :: ndf_2d = 1, undf_2d = 1
@@ -110,6 +112,8 @@ contains
     f_h2o   = h2o
     f_p     = pressure
     f_t     = temperature
+    if ( present( p ) ) f_p = p
+    if ( present( t ) ) f_t = t
     f_z     = height
     f_cos   = cos_zenith
 
@@ -192,8 +196,8 @@ contains
   end subroutine test_exact_so3_loss
 
   !> Rates many orders of magnitude apart: both species keep full relative
-  !> precision. Reference values from a 60-digit evaluation of the closed
-  !> form.
+  !> precision; and slow rates, where the small-step form is used. Reference
+  !> values from a 60-digit evaluation of the closed form.
   @test
   subroutine test_exact_wide_rates()
 
@@ -224,10 +228,20 @@ contains
     @assertEqual( 5.779113952470604e-01_r_def, x, tol )
     @assertEqual( 8.310032009246537e-01_r_def, y, tol )
 
+    ! Slow rates, d dt = 9.5e-6: the small-step form of the solution
+    x = 1.0_r_def
+    y = 0.5_r_def
+    call so3_h2so4_exact( x, y, 1.0e-8_r_def, 5.0e-9_r_def, 2.0e-9_r_def, dt )
+    @assertEqual( 9.9999430002726986e-01_r_def, x, tol )
+    @assertEqual( 5.0000449997615004e-01_r_def, y, tol )
+
   end subroutine test_exact_wide_rates
 
-  !> All four reactions on the day side, relaxation inactive: S and H atoms
-  !> are conserved
+  !> All four reactions on the day side, relaxation inactive, at 450 K and
+  !> 5e5 Pa, where R2-R4 all act within the step (a2 dt = 4.4, a3 dt = 2.5,
+  !> a4 dt = 1.4e-4; CO raised to 1e-3 for R4, O 1e-12 for R1 exponent
+  !> 0.10). Every species against a 60-digit evaluation of the sequence R1,
+  !> then R2-R4 exactly; S and H atoms are conserved.
   @test
   subroutine test_atoms_conserved()
 
@@ -236,25 +250,32 @@ contains
 
     implicit none
 
+    real(r_def), parameter :: so2_answer   = 9.0218822117304174e-05_r_def
+    real(r_def), parameter :: so3_answer   = 7.7957976097337390e-06_r_def
+    real(r_def), parameter :: h2so4_answer = 1.6649365226020372e-05_r_def
+    real(r_def), parameter :: h2o_answer   = 2.8778634474695657e-05_r_def
     real(r_def) :: so2, so3, h2so4, h2o, sulphur_0, hydrogen_0
 
-    call set_config( 1.0e30_r_def, -6.0_r_def, -5.0_r_def, -4.0_r_def )
+    call set_config( 1.0e30_r_def, -12.0_r_def, -3.0_r_def, -4.0_r_def )
     so2   = 1.0e-4_r_def
-    so3   = 1.0e-7_r_def
-    h2so4 = 1.0e-6_r_def
+    so3   = 1.0e-6_r_def
+    h2so4 = 1.0e-5_r_def
     h2o   = 3.0e-5_r_def
     sulphur_0  = so2 / molar_mass_so2 + so3 / molar_mass_so3     &
                  + h2so4 / molar_mass_h2so4
     hydrogen_0 = 2.0_r_def * ( h2o / molar_mass_h2o + h2so4 / molar_mass_h2so4 )
 
-    call run_level( so2, so3, h2so4, h2o, 1.0_r_def )
+    call run_level( so2, so3, h2so4, h2o, 1.0_r_def, &
+                    p=5.0e5_r_def, t=450.0_r_def )
 
+    @assertEqual( so2_answer,   so2,   1.0e-10_r_def * so2_answer )
+    @assertEqual( so3_answer,   so3,   1.0e-10_r_def * so3_answer )
+    @assertEqual( h2so4_answer, h2so4, 1.0e-10_r_def * h2so4_answer )
+    @assertEqual( h2o_answer,   h2o,   1.0e-10_r_def * h2o_answer )
     @assertEqual( sulphur_0, so2 / molar_mass_so2 + so3 / molar_mass_so3   &
                   + h2so4 / molar_mass_h2so4, tol * sulphur_0 )
     @assertEqual( hydrogen_0, 2.0_r_def * ( h2o / molar_mass_h2o           &
                   + h2so4 / molar_mass_h2so4 ), tol * hydrogen_0 )
-    @assertTrue( so3 >= 0.0_r_def )
-    @assertTrue( h2so4 >= 0.0_r_def )
 
   end subroutine test_atoms_conserved
 

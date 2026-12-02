@@ -204,9 +204,9 @@ contains
   !!          the system. M has real eigenvalues lambda_2 <= lambda_1 <= 0,
   !!          separated by d = lambda_1 - lambda_2 = sqrt(b**2 + 4 a2 a3),
   !!          b = a2 + a4 - a3. With e_i = exp(lambda_i dt),
-  !!            exp(M dt) = [ c1 e1 + c2 e2    a3 g          ] / d
-  !!                        [ a2 g             c2 e1 + c1 e2 ]
-  !!          (the off-diagonal entries not divided by d), where
+  !!            exp(M dt) = [ (c1 e1 + c2 e2) / d    a3 g                 ]
+  !!                        [ a2 g                   (c2 e1 + c1 e2) / d  ]
+  !!          where
   !!          c1 = a3 + lambda_1 and c2 = -a3 - lambda_2 are non-negative
   !!          (the eigenvalues bracket the diagonal of M), c1 c2 = a2 a3, and
   !!          g = (e1 - e2) / d. Every entry is then a sum of non-negative
