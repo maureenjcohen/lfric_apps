@@ -23,7 +23,8 @@ module venus_cloud_condensation_kernel_mod_test
   private
   public :: test_mode_split, test_condensation, test_water_limited,  &
             test_partial_evaporation, test_full_evaporation,         &
-            test_no_cloud_subsaturated, test_latent_heat_off
+            test_no_cloud_subsaturated, test_latent_heat_off,        &
+            test_variable_cp, test_negative_h2o
 
   real(r_def), parameter :: pressure    = 105000.0_r_def
   real(r_def), parameter :: temperature = 341.0_r_def
@@ -87,8 +88,9 @@ contains
   end subroutine set_config
 
   !> Run the kernel on a one-layer column whose two levels hold the same
-  !> state, and return the lower level.
-  subroutine run_level( h2so4, h2o, acid, dtheta )
+  !> state, and return the lower level. Heat capacity is constant unless
+  !> variable_cp is given true.
+  subroutine run_level( h2so4, h2o, acid, dtheta, variable_cp )
 
     use venus_cloud_condensation_kernel_mod, only : venus_cloud_condensation_code
 
@@ -96,11 +98,16 @@ contains
 
     real(r_def), intent(inout) :: h2so4, h2o, acid(4)
     real(r_def), intent(out)   :: dtheta
+    logical(l_def), optional, intent(in) :: variable_cp
 
     integer(i_def), parameter :: nlayers = 1, ndf_wth = 2, undf_wth = 2
+    logical(l_def) :: use_variable_cp
     integer(i_def) :: map_wth(ndf_wth)
     real(r_def), dimension(undf_wth) :: f_h2so4, f_h2o, f_m1, f_m2, f_m2p, &
                                         f_m3, f_dtheta, f_p, f_t, f_exner, f_z
+
+    use_variable_cp = .false._l_def
+    if ( present( variable_cp ) ) use_variable_cp = variable_cp
 
     map_wth = (/ 1, 2 /)
     f_h2so4 = h2so4
@@ -118,7 +125,7 @@ contains
     call venus_cloud_condensation_code( nlayers, f_h2so4, f_h2o,            &
                                         f_m1, f_m2, f_m2p, f_m3, f_dtheta,  &
                                         f_p, f_t, f_exner, f_z,             &
-                                        cp, .false._l_def,                  &
+                                        cp, use_variable_cp,                &
                                         ndf_wth, undf_wth, map_wth )
 
     h2so4  = f_h2so4(1)
@@ -182,18 +189,20 @@ contains
   end subroutine test_mode_split
 
   !> Supersaturated with ample water: the excess condenses, split by mode;
-  !> total H2SO4 and total H2O are conserved; latent heat warms the air
+  !> total H2SO4 and total H2O are conserved; the latent heat of the acid
+  !> and of the water condensed with it warms the air
   @test
   subroutine test_condensation()
 
     use venus_cloud_condensation_kernel_mod, only : mode_split
     use venus_cloud_constants_mod,           only : h2so4_saturation_mmr, &
-                                                    h2so4_latent_heat
+                                                    h2so4_latent_heat,    &
+                                                    water_latent_heat
 
     implicit none
 
     real(r_def) :: q_sat, h2so4, h2o, acid(4), acid_0(4), dtheta, split(4)
-    real(r_def) :: sulphur_0, water_0, excess
+    real(r_def) :: sulphur_0, water_0, excess, water_condensed, answer
     integer(i_def) :: j
 
     call set_config( .true._l_def )
@@ -215,8 +224,12 @@ contains
     end do
     @assertEqual( sulphur_0, h2so4 + sum( acid ), tol * sulphur_0 )
     @assertEqual( water_0, total_water( h2o, acid ), tol * water_0 )
-    @assertEqual( h2so4_latent_heat( temperature ) * excess / ( cp * exner ), &
-                  dtheta, tol * abs( dtheta ) )
+    water_condensed = excess * sum( split * ( 1.0_r_def - acid_fraction ) &
+                                    / acid_fraction )
+    answer = ( h2so4_latent_heat( temperature ) * excess                  &
+               + water_latent_heat( temperature ) * water_condensed )     &
+             / ( cp * exner )
+    @assertEqual( answer, dtheta, tol * answer )
 
   end subroutine test_condensation
 
@@ -358,5 +371,64 @@ contains
     @assertEqual( 0.0_r_def, dtheta )
 
   end subroutine test_latent_heat_off
+
+  !> With variable_cp the latent heating uses c_p(T) of the Venus law,
+  !> 900.53 J kg-1 K-1 at 341 K. Latent heats at 341 K computed
+  !> independently: H2SO4 8.7245e5 and water 2.3402e6 J kg-1.
+  @test
+  subroutine test_variable_cp()
+
+    use venus_cloud_condensation_kernel_mod, only : mode_split
+    use venus_cloud_constants_mod,           only : h2so4_saturation_mmr
+
+    implicit none
+
+    real(r_def), parameter :: latent_heat_341 = 8.724515184834942e+05_r_def
+    real(r_def), parameter :: water_heat_341  = 2.340195500000000e+06_r_def
+    real(r_def), parameter :: cp_341          = 9.005312569841436e+02_r_def
+    real(r_def) :: q_sat, h2so4, h2o, acid(4), dtheta, answer, split(4)
+
+    call set_config( .true._l_def )
+    q_sat = h2so4_saturation_mmr( pressure, temperature, -11.695_r_def )
+    h2so4 = q_sat + 1.0e-6_r_def
+    h2o   = 1.0e-4_r_def
+    acid  = 0.0_r_def
+
+    call run_level( h2so4, h2o, acid, dtheta, variable_cp=.true._l_def )
+
+    call mode_split( height, split )
+    answer = 1.0e-6_r_def * ( latent_heat_341 + water_heat_341            &
+                              * sum( split * ( 1.0_r_def - acid_fraction ) &
+                                     / acid_fraction ) )                  &
+             / ( cp_341 * exner )
+    @assertEqual( answer, dtheta, 1.0e-10_r_def * answer )
+
+  end subroutine test_variable_cp
+
+  !> A negative H2O input (a transport undershoot) supplies no water: nothing
+  !> condenses, and the H2O is left as it is
+  @test
+  subroutine test_negative_h2o()
+
+    use venus_cloud_constants_mod, only : h2so4_saturation_mmr
+
+    implicit none
+
+    real(r_def) :: q_sat, h2so4, h2o, acid(4), dtheta
+
+    call set_config( .true._l_def )
+    q_sat = h2so4_saturation_mmr( pressure, temperature, -11.695_r_def )
+    h2so4 = q_sat + 1.0e-6_r_def
+    h2o   = -1.0e-12_r_def
+    acid  = 1.0e-7_r_def
+
+    call run_level( h2so4, h2o, acid, dtheta )
+
+    @assertEqual( q_sat + 1.0e-6_r_def, h2so4 )
+    @assertEqual( -1.0e-12_r_def, h2o )
+    @assertEqual( 4.0e-7_r_def, sum( acid ), tol * 4.0e-7_r_def )
+    @assertEqual( 0.0_r_def, dtheta )
+
+  end subroutine test_negative_h2o
 
 end module venus_cloud_condensation_kernel_mod_test

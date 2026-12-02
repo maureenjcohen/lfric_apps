@@ -17,7 +17,8 @@ module venus_cloud_diffusion_kernel_mod_test
 
   private
   public :: test_eddy_diffusivity, test_uniform_unchanged, &
-            test_mass_conserved, test_long_step_mixes
+            test_mass_conserved, test_long_step_mixes,    &
+            test_two_levels
 
   integer(i_def), parameter :: nlayers = 5
   real(r_def),    parameter :: planet_radius = 6051.8e3_r_def
@@ -226,5 +227,48 @@ contains
     end do
 
   end subroutine test_long_step_mixes
+
+  !> One layer, two levels, shallow geometry, below kz_z_lower (K = 0.2):
+  !> the backward-Euler step solved by hand. Air masses 1000 and 500 kg m-2,
+  !> exchange coefficient dt rho K / dz = 1000 * 1.5 * 0.2 / 1000 = 0.3 kg m-2.
+  !> The difference q1 - q0 shrinks by 1 + 0.3 (1/1000 + 1/500) and the
+  !> column mass is unchanged.
+  @test
+  subroutine test_two_levels()
+
+    use venus_cloud_diffusion_kernel_mod, only : venus_cloud_diffusion_code
+
+    implicit none
+
+    integer(i_def), parameter :: ndf_wth = 2, undf_wth = 2
+    integer(i_def), parameter :: ndf_w3 = 1, undf_w3 = 1
+    integer(i_def) :: map_wth(ndf_wth), map_w3(ndf_w3)
+    real(r_def) :: q(2), rho_wth(2), z_wth(2), rho_w3(1), z_w3(1)
+    real(r_def) :: difference, q0_answer, q1_answer
+
+    call set_config()
+    map_wth = (/ 1, 2 /)
+    map_w3  = (/ 1 /)
+    z_wth   = (/ 0.0_r_def, 1000.0_r_def /)
+    z_w3    = (/ 500.0_r_def /)
+    rho_wth = (/ 2.0_r_def, 1.0_r_def /)
+    rho_w3  = (/ 1.5_r_def /)
+    q       = (/ 1.0_r_def, 0.0_r_def /)
+
+    call venus_cloud_diffusion_code( 1_i_def, q, rho_wth, rho_w3,          &
+                                     z_wth, z_w3, planet_radius,           &
+                                     .true._l_def, 1000.0_r_def,           &
+                                     ndf_wth, undf_wth, map_wth,           &
+                                     ndf_w3, undf_w3, map_w3 )
+
+    difference = -1.0_r_def / ( 1.0_r_def + 0.3_r_def * ( 1.0_r_def / 1000.0_r_def &
+                                                        + 1.0_r_def / 500.0_r_def ) )
+    q0_answer  = ( 1000.0_r_def - 500.0_r_def * difference ) / 1500.0_r_def
+    q1_answer  = q0_answer + difference
+
+    @assertEqual( q0_answer, q(1), tol )
+    @assertEqual( q1_answer, q(2), tol )
+
+  end subroutine test_two_levels
 
 end module venus_cloud_diffusion_kernel_mod_test

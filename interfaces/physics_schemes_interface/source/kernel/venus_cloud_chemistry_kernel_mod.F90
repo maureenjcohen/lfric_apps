@@ -164,8 +164,9 @@ contains
       v_so2 = v_so2 - loss_so2
       v_so3 = v_so3 + loss_so2
 
-      ! R2-R4: exact solution for SO3 and H2SO4
-      n_h2o_molecules = v_h2o * n_air
+      ! R2-R4: exact solution for SO3 and H2SO4. A negative H2O input (a
+      ! transport undershoot) is treated as no water.
+      n_h2o_molecules = max( v_h2o, 0.0_r_def ) * n_air
       n_co_molecules  = n_air                                                &
                         * profile_value( height_wth(idx), co_height(1:n_co), &
                                          co_log10_vmr(1:n_co) )
@@ -177,7 +178,10 @@ contains
       h2so4_before   = v_h2so4
       call so3_h2so4_exact( v_so3, v_h2so4, a2, a3, a4, dt )
       v_so2 = v_so2 + ( sulphur_before - v_so3 - v_h2so4 )
-      v_h2o = max( v_h2o - ( v_h2so4 - h2so4_before ), 0.0_r_def )
+      ! Without water R2 and R3 do not act, so a negative H2O is left as it is
+      if ( v_h2o > 0.0_r_def ) then
+        v_h2o = max( v_h2o - ( v_h2so4 - h2so4_before ), 0.0_r_def )
+      end if
 
       ! SO2 relaxation towards the reference profile
       v_so2_ref = profile_value( height_wth(idx), so2_ref_height(1:n_so2),   &
@@ -198,12 +202,19 @@ contains
   !!        for x = SO3 and y = H2SO4, with non-negative rates.
   !> @details The solution is exp(M dt) applied to (x, y), M the matrix of
   !!          the system. M has real eigenvalues lambda_2 <= lambda_1 <= 0,
-  !!          and exp(M dt) = exp(lambda_1 dt) I + g (M - lambda_1 I), with
-  !!          g = (exp(lambda_1 dt) - exp(lambda_2 dt)) / (lambda_1 - lambda_2).
-  !!          The eigenvalues and g are computed in forms free of
-  !!          cancellation, so the result holds for rates differing by many
-  !!          orders of magnitude. Rounding can leave a value a few ulp below
-  !!          zero; such values are set to zero.
+  !!          separated by d = lambda_1 - lambda_2 = sqrt(b**2 + 4 a2 a3),
+  !!          b = a2 + a4 - a3. With e_i = exp(lambda_i dt),
+  !!            exp(M dt) = [ c1 e1 + c2 e2    a3 g          ] / d
+  !!                        [ a2 g             c2 e1 + c1 e2 ]
+  !!          (the off-diagonal entries not divided by d), where
+  !!          c1 = a3 + lambda_1 and c2 = -a3 - lambda_2 are non-negative
+  !!          (the eigenvalues bracket the diagonal of M), c1 c2 = a2 a3, and
+  !!          g = (e1 - e2) / d. Every entry is then a sum of non-negative
+  !!          terms, each computed without subtracting nearly equal numbers,
+  !!          so both species keep full relative precision however far apart
+  !!          the rates are. Where d dt is small the diagonal is taken from
+  !!          exp(M dt) = e1 I + g (M - lambda_1 I) instead, which is exact in
+  !!          that limit.
   !> @param[in,out] x   SO3 amount
   !> @param[in,out] y   H2SO4 amount
   !> @param[in]     a2  Rate of SO3 -> H2SO4 (s-1)
@@ -217,19 +228,21 @@ contains
     real(kind=r_def), intent(inout) :: x, y
     real(kind=r_def), intent(in)    :: a2, a3, a4, dt
 
-    real(kind=r_def) :: s, disc, lambda_1, lambda_2, u, phi, e1, g
+    real(kind=r_def) :: s, b, d, lambda_1, lambda_2, c1, c2
+    real(kind=r_def) :: u, phi, e1, e2, g
     real(kind=r_def) :: x_new, y_new
 
-    s    = a2 + a3 + a4
-    disc = sqrt( max( s**2 - 4.0_r_def * a3 * a4, 0.0_r_def ) )
+    s = a2 + a3 + a4
+    b = a2 + a4 - a3
+    d = sqrt( b**2 + 4.0_r_def * a2 * a3 )
 
-    if ( s + disc <= 0.0_r_def ) return
+    if ( s + d <= 0.0_r_def ) return
 
-    lambda_2 = -0.5_r_def * ( s + disc )
-    lambda_1 = -2.0_r_def * a3 * a4 / ( s + disc )
+    lambda_2 = -0.5_r_def * ( s + d )
+    lambda_1 = -2.0_r_def * a3 * a4 / ( s + d )
 
     ! phi(u) = (1 - exp(-u)) / u, with its series where u is small
-    u = ( lambda_1 - lambda_2 ) * dt
+    u = d * dt
     if ( u < 1.0e-4_r_def ) then
       phi = 1.0_r_def - 0.5_r_def * u + u**2 / 6.0_r_def
     else
@@ -239,8 +252,23 @@ contains
     e1 = exp( lambda_1 * dt )
     g  = e1 * dt * phi
 
-    x_new = e1 * x + g * ( ( -( a2 + a4 ) - lambda_1 ) * x + a3 * y )
-    y_new = e1 * y + g * ( a2 * x + ( -a3 - lambda_1 ) * y )
+    if ( u < 1.0e-4_r_def ) then
+      x_new = e1 * x + g * ( ( lambda_2 + a3 ) * x + a3 * y )
+      y_new = e1 * y + g * ( a2 * x + ( -a3 - lambda_1 ) * y )
+    else
+      ! c1 = (d - b)/2 and c2 = (d + b)/2; the one without cancellation is
+      ! computed directly and the other from c1 c2 = a2 a3
+      if ( b >= 0.0_r_def ) then
+        c2 = 0.5_r_def * ( d + b )
+        c1 = a2 * a3 / c2
+      else
+        c1 = 0.5_r_def * ( d - b )
+        c2 = a2 * a3 / c1
+      end if
+      e2 = exp( lambda_2 * dt )
+      x_new = ( c1 * e1 + c2 * e2 ) / d * x + a3 * g * y
+      y_new = a2 * g * x + ( c2 * e1 + c1 * e2 ) / d * y
+    end if
 
     x = max( x_new, 0.0_r_def )
     y = max( y_new, 0.0_r_def )

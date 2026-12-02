@@ -56,6 +56,13 @@ module venus_cloud_constants_mod
   real(kind=r_def), parameter :: sat_coeff = 10156.0_r_def
   real(kind=r_def), parameter :: sat_cp    = 0.38_r_def / 545.0_r_def
 
+  ! Latent heat of vaporisation of water at 273.15 K (J kg-1) and its
+  ! temperature derivative (J kg-1 K-1), the difference of the vapour and
+  ! liquid heat capacities
+  real(kind=r_def), parameter :: lv_t0    = 273.15_r_def
+  real(kind=r_def), parameter :: lv_ref   = 2.501e6_r_def
+  real(kind=r_def), parameter :: lv_slope = -2370.0_r_def
+
   ! Slip-correction constants of Kasten (1968), J. Appl. Meteor. 7, 944,
   ! valid with the kinetic mean free path.
   real(kind=r_def), parameter :: kasten_a = 1.249_r_def
@@ -86,6 +93,7 @@ module venus_cloud_constants_mod
 
   public :: h2so4_saturation_mmr
   public :: h2so4_latent_heat
+  public :: water_latent_heat
   public :: co2_viscosity
   public :: co2_mean_free_path
   public :: fall_speed
@@ -209,6 +217,21 @@ contains
                   / molar_mass_h2so4
 
   end function h2so4_latent_heat
+
+  !> @brief Latent heat of vaporisation of water per kg of water, linear in
+  !!        temperature (Kirchhoff's law with constant heat capacities).
+  !> @param[in] temperature  Temperature (K)
+  !> @return    latent_heat  Latent heat (J kg-1)
+  elemental function water_latent_heat( temperature ) result( latent_heat )
+
+    implicit none
+
+    real(kind=r_def), intent(in) :: temperature
+    real(kind=r_def)             :: latent_heat
+
+    latent_heat = lv_ref + lv_slope * ( temperature - lv_t0 )
+
+  end function water_latent_heat
 
   !> @brief Zero-density dynamic viscosity of CO2 (Laesecke & Muzny 2017,
   !!        Eq. 4).

@@ -21,8 +21,8 @@ module venus_cloud_chemistry_kernel_mod_test
 
   private
   public :: test_exact_closed_pair, test_exact_stiff, test_exact_so3_loss, &
-            test_atoms_conserved, test_r1_alone, test_night,              &
-            test_so2_relaxation
+            test_exact_wide_rates, test_atoms_conserved, test_r1_alone,   &
+            test_night, test_so2_relaxation, test_negative_h2o
 
   real(r_def), parameter :: pressure    = 19800.0_r_def
   real(r_def), parameter :: temperature = 250.0_r_def
@@ -191,6 +191,41 @@ contains
 
   end subroutine test_exact_so3_loss
 
+  !> Rates many orders of magnitude apart: both species keep full relative
+  !> precision. Reference values from a 60-digit evaluation of the closed
+  !> form.
+  @test
+  subroutine test_exact_wide_rates()
+
+    use venus_cloud_chemistry_kernel_mod, only : so3_h2so4_exact
+
+    implicit none
+
+    real(r_def) :: x, y
+
+    ! Hydration 1e15 times faster than decomposition
+    x = 1.0_r_def
+    y = 0.0_r_def
+    call so3_h2so4_exact( x, y, 1.0e3_r_def, 1.0e-12_r_def, 1.0e-12_r_def, dt )
+    @assertEqual( 9.999999999999969e-16_r_def, x, 1.0e-10_r_def * 1.0e-15_r_def )
+    @assertEqual( 9.999999999999980e-01_r_def, y, tol )
+
+    ! Decomposition 1e8 times faster than hydration
+    x = 0.0_r_def
+    y = 1.0_r_def
+    call so3_h2so4_exact( x, y, 1.0e-9_r_def, 1.0e-1_r_def, 1.0e-4_r_def, dt )
+    @assertEqual( 9.427072319358636e-01_r_def, x, tol )
+    @assertEqual( 9.436508828092269e-09_r_def, y, 1.0e-10_r_def * 9.4e-09_r_def )
+
+    ! Comparable rates
+    x = 1.0_r_def
+    y = 0.5_r_def
+    call so3_h2so4_exact( x, y, 1.0e-3_r_def, 3.0e-4_r_def, 2.0e-4_r_def, dt )
+    @assertEqual( 5.779113952470604e-01_r_def, x, tol )
+    @assertEqual( 8.310032009246537e-01_r_def, y, tol )
+
+  end subroutine test_exact_wide_rates
+
   !> All four reactions on the day side, relaxation inactive: S and H atoms
   !> are conserved
   @test
@@ -224,33 +259,27 @@ contains
   end subroutine test_atoms_conserved
 
   !> R1 alone (no H2O, negligible CO, relaxation inactive): SO2 decays at
-  !> rate k1 [O][M], scaled by the cosine of the zenith angle, into SO3
+  !> rate k1 [O][M], scaled by the cosine of the zenith angle, into SO3.
+  !> Reference values computed independently; the decay exponent is 0.214.
   @test
   subroutine test_r1_alone()
 
-    use venus_cloud_constants_mod, only : rate_so2_o_m, k_boltzmann,       &
-                                          molar_mass_so2, molar_mass_so3
-
     implicit none
 
-    real(r_def), parameter :: cos_zenith = 0.5_r_def
-    real(r_def) :: so2, so3, h2so4, h2o, n_air, so2_answer
+    real(r_def), parameter :: so2_answer = 8.073825032028648e-05_r_def
+    real(r_def), parameter :: so3_answer = 2.407222629563174e-05_r_def
+    real(r_def) :: so2, so3, h2so4, h2o
 
-    call set_config( 1.0e30_r_def, -3.0_r_def, -30.0_r_def, -4.0_r_def )
+    call set_config( 1.0e30_r_def, -8.0_r_def, -30.0_r_def, -4.0_r_def )
     so2   = 1.0e-4_r_def
     so3   = 0.0_r_def
     h2so4 = 0.0_r_def
     h2o   = 0.0_r_def
 
-    call run_level( so2, so3, h2so4, h2o, cos_zenith )
+    call run_level( so2, so3, h2so4, h2o, 0.5_r_def )
 
-    n_air = pressure / ( k_boltzmann * temperature )
-    so2_answer = 1.0e-4_r_def * exp( -rate_so2_o_m( temperature )          &
-                                     * 1.0e-3_r_def * cos_zenith * n_air**2 * dt )
     @assertEqual( so2_answer, so2, tol * so2_answer )
-    @assertEqual( ( 1.0e-4_r_def - so2_answer ) / molar_mass_so2,          &
-                  so3 / molar_mass_so3, 1.0e-9_r_def * 1.0e-4_r_def / molar_mass_so2 )
-    @assertTrue( so3 > 0.0_r_def )
+    @assertEqual( so3_answer, so3, 1.0e-10_r_def * so3_answer )
 
   end subroutine test_r1_alone
 
@@ -304,5 +333,35 @@ contains
     @assertEqual( so2_answer, so2, tol * so2_answer )
 
   end subroutine test_so2_relaxation
+
+  !> A negative H2O input (a transport undershoot) is left as it is, gives no
+  !> hydration or decomposition, and does not corrupt the sulphur species
+  @test
+  subroutine test_negative_h2o()
+
+    use venus_cloud_constants_mod, only : molar_mass_so2, molar_mass_so3,   &
+                                          molar_mass_h2so4
+
+    implicit none
+
+    real(r_def) :: so2, so3, h2so4, h2o, sulphur_0
+
+    call set_config( 1.0e30_r_def, -6.0_r_def, -5.0_r_def, -4.0_r_def )
+    so2   = 1.0e-4_r_def
+    so3   = 1.0e-7_r_def
+    h2so4 = 1.0e-6_r_def
+    h2o   = -1.0e-12_r_def
+    sulphur_0 = so2 / molar_mass_so2 + so3 / molar_mass_so3     &
+                + h2so4 / molar_mass_h2so4
+
+    call run_level( so2, so3, h2so4, h2o, 1.0_r_def )
+
+    @assertEqual( -1.0e-12_r_def, h2o, tol * 1.0e-12_r_def )
+    @assertEqual( 1.0e-6_r_def, h2so4, tol * 1.0e-6_r_def )
+    @assertTrue( so3 >= 0.0_r_def )
+    @assertEqual( sulphur_0, so2 / molar_mass_so2 + so3 / molar_mass_so3   &
+                  + h2so4 / molar_mass_h2so4, tol * sulphur_0 )
+
+  end subroutine test_negative_h2o
 
 end module venus_cloud_chemistry_kernel_mod_test

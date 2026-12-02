@@ -30,10 +30,11 @@
 !!          fraction of its acid and returns its own water to the vapour.
 !!
 !!          Total H2SO4 (vapour and droplets) and total H2O (vapour and
-!!          droplet water) are conserved. The latent heat of the H2SO4 that
-!!          condenses, net of what evaporates, heats the air; it is returned
-!!          as a potential temperature increment. Temperature is not updated
-!!          within the adjustment.
+!!          droplet water) are conserved. The latent heat of the H2SO4 and
+!!          of the water that condense, net of what evaporates, heats the
+!!          air; it is returned as a potential temperature increment. The
+!!          heat of dilution of the acid by the droplet water is not
+!!          included. Temperature is not updated within the adjustment.
 !!
 !!          Fields are on lowest-order Wtheta.
 module venus_cloud_condensation_kernel_mod
@@ -122,7 +123,8 @@ contains
                                           h2so4_ln_p0
     use venus_cloud_constants_mod, only : n_cloud_modes,                   &
                                           h2so4_saturation_mmr,            &
-                                          h2so4_latent_heat
+                                          h2so4_latent_heat,               &
+                                          water_latent_heat
     use variable_cp_mod,           only : cp_law, venus_cp_law_ref,        &
                                           venus_cp_law_t0,                 &
                                           venus_cp_law_exponent
@@ -152,7 +154,8 @@ contains
     real(kind=r_def)    :: acid(n_cloud_modes), split(n_cloud_modes)
     real(kind=r_def)    :: water_per_acid(n_cloud_modes)
     real(kind=r_def)    :: q_sat, excess, acid_total, condensed
-    real(kind=r_def)    :: water_needed, fraction, heat_capacity
+    real(kind=r_def)    :: water_needed, water_available, fraction
+    real(kind=r_def)    :: water_condensed, heat_capacity
 
     water_per_acid(:) = ( 1.0_r_def - mode_acid_fraction(:) ) &
                         / mode_acid_fraction(:)
@@ -167,25 +170,33 @@ contains
       q_sat  = h2so4_saturation_mmr( pressure(idx), temperature(idx), &
                                      h2so4_ln_p0 )
       excess = h2so4(idx) - q_sat
-      condensed = 0.0_r_def
+      condensed       = 0.0_r_def
+      water_condensed = 0.0_r_def
 
       if ( excess > 0.0_r_def ) then
-        ! Condensation, limited by the water available
+        ! Condensation, limited by the water available. A negative H2O input
+        ! (a transport undershoot) supplies no water and is left as it is.
         call mode_split( height_wth(idx), split )
-        water_needed = sum( split(:) * water_per_acid(:) )
+        water_needed    = sum( split(:) * water_per_acid(:) )
+        water_available = max( h2o(idx), 0.0_r_def )
         condensed = excess
-        if ( condensed * water_needed > h2o(idx) ) then
-          condensed = h2o(idx) / water_needed
+        if ( water_needed > 0.0_r_def .and. &
+             condensed * water_needed > water_available ) then
+          condensed       = water_available / water_needed
+          water_condensed = water_available
+        else
+          water_condensed = condensed * water_needed
         end if
+        h2o(idx)   = h2o(idx) - water_condensed
         acid(:)    = acid(:) + split(:) * condensed
         h2so4(idx) = h2so4(idx) - condensed
-        h2o(idx)   = max( h2o(idx) - condensed * water_needed, 0.0_r_def )
 
       else if ( excess < 0.0_r_def .and. acid_total > 0.0_r_def ) then
         ! Evaporation, the same fraction from every mode
         condensed = -min( -excess, acid_total )
         fraction  = -condensed / acid_total
-        h2o(idx)   = h2o(idx) + fraction * sum( acid(:) * water_per_acid(:) )
+        water_condensed = -fraction * sum( acid(:) * water_per_acid(:) )
+        h2o(idx)   = h2o(idx) - water_condensed
         h2so4(idx) = h2so4(idx) - condensed
         acid(:)    = acid(:) * ( 1.0_r_def - fraction )
       end if
@@ -202,7 +213,9 @@ contains
         else
           heat_capacity = cp
         end if
-        dtheta_cloud(idx) = h2so4_latent_heat( temperature(idx) ) * condensed &
+        dtheta_cloud(idx) = ( h2so4_latent_heat( temperature(idx) ) * condensed  &
+                              + water_latent_heat( temperature(idx) )          &
+                                * water_condensed )                           &
                             / ( heat_capacity * exner_in_wth(idx) )
       else
         dtheta_cloud(idx) = 0.0_r_def

@@ -23,7 +23,7 @@ module venus_cloud_constants_mod_test
   private
   public :: test_saturation, test_viscosity, test_mean_free_path, &
             test_fall_speed, test_latent_heat, test_profile_value, &
-            test_wtheta_air_mass
+            test_wtheta_air_mass, test_rates
 
   real(r_def), parameter :: pressure(4)    = (/ 105000.0_r_def, 53700.0_r_def, &
                                                 19800.0_r_def,  7270.0_r_def /)
@@ -149,12 +149,13 @@ contains
   end subroutine test_fall_speed
 
   !> Latent heat from Eq. 4: R * 10156 K / M at 360.15 K, where the
-  !> heat-capacity term vanishes, and larger at lower temperature
+  !> heat-capacity term vanishes, and its value at 300 K; water latent heat
+  !> at 273.15 K and 300 K
   @test
   subroutine test_latent_heat()
 
     use venus_cloud_constants_mod, only : h2so4_latent_heat, r_molar, &
-                                          molar_mass_h2so4
+                                          molar_mass_h2so4, water_latent_heat
 
     implicit none
 
@@ -162,7 +163,10 @@ contains
 
     answer = r_molar * 10156.0_r_def / molar_mass_h2so4
     @assertEqual( answer, h2so4_latent_heat( 360.15_r_def ), tol * answer )
-    @assertTrue( h2so4_latent_heat( 250.0_r_def ) > answer )
+    @assertEqual( 8.970637957609706e+05_r_def, h2so4_latent_heat( 300.0_r_def ), &
+                  tol * 8.970637957609706e+05_r_def )
+    @assertEqual( 2.501e6_r_def, water_latent_heat( 273.15_r_def ), tol * 2.501e6_r_def )
+    @assertEqual( 2.4373655e6_r_def, water_latent_heat( 300.0_r_def ), tol * 2.5e6_r_def )
 
   end subroutine test_latent_heat
 
@@ -219,5 +223,35 @@ contains
                   tol * 5000.0_r_def )
 
   end subroutine test_wtheta_air_mass
+
+  !> Rate coefficients of R1-R4 in SI units at 250 K and 700 K, against
+  !> values computed independently from Karyu et al. Table 3
+  @test
+  subroutine test_rates()
+
+    use venus_cloud_constants_mod, only : rate_so2_o_m, rate_so3_h2o, &
+                                          rate_h2so4_h2o, rate_so3_co
+
+    implicit none
+
+    real(r_def), parameter :: t(2) = (/ 250.0_r_def, 700.0_r_def /)
+    real(r_def), parameter :: k1(2) = (/ 2.167319567707325e-45_r_def, &
+                                         4.727877681457074e-44_r_def /)
+    real(r_def), parameter :: k2(2) = (/ 1.320722240528410e-41_r_def, &
+                                         1.838134042772311e-48_r_def /)
+    real(r_def), parameter :: k3(2) = (/ 7.309508143022838e-29_r_def, &
+                                         4.340333299672671e-23_r_def /)
+    real(r_def), parameter :: k4(2) = (/ 2.610279069667705e-40_r_def, &
+                                         8.600645559650314e-26_r_def /)
+    integer(i_def) :: i
+
+    do i = 1, 2
+      @assertEqual( k1(i), rate_so2_o_m( t(i) ),   tol * k1(i) )
+      @assertEqual( k2(i), rate_so3_h2o( t(i) ),   tol * k2(i) )
+      @assertEqual( k3(i), rate_h2so4_h2o( t(i) ), tol * k3(i) )
+      @assertEqual( k4(i), rate_so3_co( t(i) ),    tol * k4(i) )
+    end do
+
+  end subroutine test_rates
 
 end module venus_cloud_constants_mod_test
