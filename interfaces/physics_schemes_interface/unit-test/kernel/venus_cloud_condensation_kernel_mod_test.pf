@@ -1,0 +1,362 @@
+!-----------------------------------------------------------------------------
+! (c) Crown copyright 2026 Met Office. All rights reserved.
+! The file LICENCE, distributed with this code, contains details of the terms
+! under which the code may be used.
+!-----------------------------------------------------------------------------
+! Some of the content of this file has been produced with the assistance of
+! Anthropic Claude Opus 5.5 (Claude Code).
+!-----------------------------------------------------------------------------
+!> Test the Venus cloud saturation adjustment kernel.
+!>
+!> Every case is one cloud-level state, 50 km, 105000 Pa, 341 K, held on
+!> both levels of a one-layer column; the checks are on the lower level.
+!> Mode-split reference values come from an independent Python
+!> implementation with the spectral file's mode sizes, acid fractions and
+!> densities.
+module venus_cloud_condensation_kernel_mod_test
+
+  use constants_mod, only : r_def, i_def, l_def
+  use funit
+
+  implicit none
+
+  private
+  public :: test_mode_split, test_condensation, test_water_limited,  &
+            test_partial_evaporation, test_full_evaporation,         &
+            test_no_cloud_subsaturated, test_latent_heat_off
+
+  real(r_def), parameter :: pressure    = 105000.0_r_def
+  real(r_def), parameter :: temperature = 341.0_r_def
+  real(r_def), parameter :: height      = 50.0e3_r_def
+  real(r_def), parameter :: exner       = 1.2_r_def
+  real(r_def), parameter :: cp          = 1000.0_r_def
+  real(r_def), parameter :: acid_fraction(4) = (/ 0.75_r_def, 0.75_r_def, &
+                                                  0.956_r_def, 0.956_r_def /)
+  real(r_def), parameter :: tol = 1.0e-12_r_def
+
+contains
+
+  !> Namelist with the spectral file's mode set and Haus et al. (2015)
+  !> Table 1. Chemistry, sedimentation and diffusion settings are not used
+  !> by this kernel.
+  subroutine set_config( latent_heat )
+
+    use feign_config_mod, only : feign_venus_cloud_config
+
+    implicit none
+
+    logical(l_def), intent(in) :: latent_heat
+
+    call feign_venus_cloud_config(                                         &
+         venus_cloud_on            = .true.,                                &
+         venus_cloud_chemistry     = .true.,                                &
+         venus_cloud_sedimentation = .true.,                                &
+         venus_cloud_diffusion     = .true.,                                &
+         venus_cloud_latent_heat   = latent_heat,                           &
+         mode_median_radius = (/ 0.30e-6_r_def, 1.00e-6_r_def,              &
+                                 1.40e-6_r_def, 3.65e-6_r_def /),           &
+         mode_sigma         = (/ 1.56_r_def, 1.29_r_def,                    &
+                                 1.23_r_def, 1.28_r_def /),                 &
+         mode_acid_fraction = acid_fraction,                                &
+         mode_density       = (/ 1675.0_r_def, 1675.0_r_def,                &
+                                 1835.0_r_def, 1835.0_r_def /),             &
+         h2so4_ln_p0        = -11.695_r_def,                                &
+         haus_z_base        = (/ 49.0e3_r_def, 65.0e3_r_def,                &
+                                 49.0e3_r_def, 49.0e3_r_def /),             &
+         haus_z_depth       = (/ 16.0e3_r_def, 1.0e3_r_def,                 &
+                                 11.0e3_r_def, 8.0e3_r_def /),              &
+         haus_h_upper       = (/ 3.5e3_r_def, 3.5e3_r_def,                  &
+                                 1.0e3_r_def, 1.0e3_r_def /),               &
+         haus_h_lower       = (/ 1.0e3_r_def, 3.0e3_r_def,                  &
+                                 0.1e3_r_def, 0.5e3_r_def /),               &
+         haus_n0            = (/ 193.5e6_r_def, 100.0e6_r_def,              &
+                                 50.0e6_r_def, 14.0e6_r_def /),             &
+         split_fixed_above  = 68.0e3_r_def,                                 &
+         so2_relax_time     = 5.0e4_r_def,                                  &
+         o_ref_height       = (/ 0.0_r_def, 100.0e3_r_def /),               &
+         o_ref_log10_vmr    = (/ -9.0_r_def, -9.0_r_def /),                 &
+         co_height          = (/ 0.0_r_def, 100.0e3_r_def /),               &
+         co_log10_vmr       = (/ -5.0_r_def, -5.0_r_def /),                 &
+         so2_ref_height     = (/ 0.0_r_def, 100.0e3_r_def /),               &
+         so2_ref_log10_vmr  = (/ -4.0_r_def, -4.0_r_def /),                 &
+         kz_lower           = 0.2_r_def,                                    &
+         kz_upper           = 4.0_r_def,                                    &
+         kz_z_lower         = 45.0e3_r_def,                                 &
+         kz_z_upper         = 60.0e3_r_def )
+
+  end subroutine set_config
+
+  !> Run the kernel on a one-layer column whose two levels hold the same
+  !> state, and return the lower level.
+  subroutine run_level( h2so4, h2o, acid, dtheta )
+
+    use venus_cloud_condensation_kernel_mod, only : venus_cloud_condensation_code
+
+    implicit none
+
+    real(r_def), intent(inout) :: h2so4, h2o, acid(4)
+    real(r_def), intent(out)   :: dtheta
+
+    integer(i_def), parameter :: nlayers = 1, ndf_wth = 2, undf_wth = 2
+    integer(i_def) :: map_wth(ndf_wth)
+    real(r_def), dimension(undf_wth) :: f_h2so4, f_h2o, f_m1, f_m2, f_m2p, &
+                                        f_m3, f_dtheta, f_p, f_t, f_exner, f_z
+
+    map_wth = (/ 1, 2 /)
+    f_h2so4 = h2so4
+    f_h2o   = h2o
+    f_m1    = acid(1)
+    f_m2    = acid(2)
+    f_m2p   = acid(3)
+    f_m3    = acid(4)
+    f_dtheta = -999.0_r_def
+    f_p     = pressure
+    f_t     = temperature
+    f_exner = exner
+    f_z     = height
+
+    call venus_cloud_condensation_code( nlayers, f_h2so4, f_h2o,            &
+                                        f_m1, f_m2, f_m2p, f_m3, f_dtheta,  &
+                                        f_p, f_t, f_exner, f_z,             &
+                                        cp, .false._l_def,                  &
+                                        ndf_wth, undf_wth, map_wth )
+
+    h2so4  = f_h2so4(1)
+    h2o    = f_h2o(1)
+    acid   = (/ f_m1(1), f_m2(1), f_m2p(1), f_m3(1) /)
+    dtheta = f_dtheta(1)
+
+  end subroutine run_level
+
+  !> Total H2O: vapour plus the water in the droplets
+  pure function total_water( h2o, acid ) result( water )
+    real(r_def), intent(in) :: h2o, acid(4)
+    real(r_def)             :: water
+    water = h2o + sum( acid * ( 1.0_r_def - acid_fraction ) / acid_fraction )
+  end function total_water
+
+  !> Split of new acid among the modes
+  @test
+  subroutine test_mode_split()
+
+    use venus_cloud_condensation_kernel_mod, only : mode_split
+
+    implicit none
+
+    real(r_def), parameter :: z(6) = (/ 44.0e3_r_def, 50.0e3_r_def, 55.0e3_r_def, &
+                                        60.0e3_r_def, 65.0e3_r_def, 75.0e3_r_def /)
+    real(r_def), parameter :: answer(4,6) = reshape( (/                   &
+         5.160824219220147e-01_r_def, 3.303044749659791e-01_r_def,         &
+         1.212418168572521e-19_r_def, 1.536131031120062e-01_r_def,         &
+         8.499760772343771e-03_r_def, 6.027736137661748e-04_r_def,         &
+         1.552484749143793e-01_r_def, 8.356489906995108e-01_r_def,         &
+         8.477815055468935e-03_r_def, 3.183139010299544e-03_r_def,         &
+         1.548476355064272e-01_r_def, 8.334914104278044e-01_r_def,         &
+         3.824423365017726e-02_r_def, 7.602593433724295e-02_r_def,         &
+         6.985324772642990e-01_r_def, 1.871973547482808e-01_r_def,         &
+         8.560912912776356e-02_r_def, 9.010315931280694e-01_r_def,         &
+         1.053581920786231e-02_r_def, 2.823458536304696e-03_r_def,         &
+         6.656024265249263e-02_r_def, 9.322211977801440e-01_r_def,         &
+         9.610192662815491e-04_r_def, 2.575403010817663e-04_r_def /),      &
+         (/ 4, 6 /) )
+    integer(i_def) :: i, j
+    real(r_def)    :: split(4), split_68(4)
+
+    call set_config( .true._l_def )
+
+    do i = 1, 6
+      call mode_split( z(i), split )
+      @assertEqual( 1.0_r_def, sum( split ), tol )
+      do j = 1, 4
+        @assertEqual( answer(j,i), split(j), tol * max( answer(j,i), 1.0e-6_r_def ) )
+      end do
+    end do
+
+    ! Held fixed above split_fixed_above
+    call mode_split( 68.0e3_r_def, split_68 )
+    call mode_split( 90.0e3_r_def, split )
+    do j = 1, 4
+      @assertEqual( split_68(j), split(j), tol )
+    end do
+
+  end subroutine test_mode_split
+
+  !> Supersaturated with ample water: the excess condenses, split by mode;
+  !> total H2SO4 and total H2O are conserved; latent heat warms the air
+  @test
+  subroutine test_condensation()
+
+    use venus_cloud_condensation_kernel_mod, only : mode_split
+    use venus_cloud_constants_mod,           only : h2so4_saturation_mmr, &
+                                                    h2so4_latent_heat
+
+    implicit none
+
+    real(r_def) :: q_sat, h2so4, h2o, acid(4), acid_0(4), dtheta, split(4)
+    real(r_def) :: sulphur_0, water_0, excess
+    integer(i_def) :: j
+
+    call set_config( .true._l_def )
+    q_sat  = h2so4_saturation_mmr( pressure, temperature, -11.695_r_def )
+    excess = 1.0e-6_r_def
+    h2so4  = q_sat + excess
+    h2o    = 1.0e-4_r_def
+    acid_0 = 1.0e-7_r_def
+    acid   = acid_0
+    sulphur_0 = h2so4 + sum( acid )
+    water_0   = total_water( h2o, acid )
+
+    call run_level( h2so4, h2o, acid, dtheta )
+    call mode_split( height, split )
+
+    @assertEqual( q_sat, h2so4, tol * q_sat )
+    do j = 1, 4
+      @assertEqual( acid_0(j) + split(j) * excess, acid(j), tol * excess )
+    end do
+    @assertEqual( sulphur_0, h2so4 + sum( acid ), tol * sulphur_0 )
+    @assertEqual( water_0, total_water( h2o, acid ), tol * water_0 )
+    @assertEqual( h2so4_latent_heat( temperature ) * excess / ( cp * exner ), &
+                  dtheta, tol * abs( dtheta ) )
+
+  end subroutine test_condensation
+
+  !> Too little water: condensation uses all the vapour's water and stops,
+  !> leaving the H2SO4 vapour supersaturated
+  @test
+  subroutine test_water_limited()
+
+    use venus_cloud_constants_mod, only : h2so4_saturation_mmr
+
+    implicit none
+
+    real(r_def) :: q_sat, h2so4, h2o, acid(4), dtheta
+    real(r_def) :: sulphur_0, water_0
+
+    call set_config( .true._l_def )
+    q_sat = h2so4_saturation_mmr( pressure, temperature, -11.695_r_def )
+    h2so4 = q_sat + 1.0e-6_r_def
+    h2o   = 1.0e-9_r_def
+    acid  = 0.0_r_def
+    sulphur_0 = h2so4
+    water_0   = h2o
+
+    call run_level( h2so4, h2o, acid, dtheta )
+
+    @assertEqual( 0.0_r_def, h2o, tol * water_0 )
+    @assertTrue( h2so4 > q_sat )
+    @assertTrue( sum( acid ) > 0.0_r_def )
+    @assertEqual( sulphur_0, h2so4 + sum( acid ), tol * sulphur_0 )
+    @assertEqual( water_0, total_water( h2o, acid ), tol * water_0 )
+
+  end subroutine test_water_limited
+
+  !> Subsaturated, more cloud than the deficit: every mode loses the same
+  !> fraction, the vapour reaches saturation, and the air cools
+  @test
+  subroutine test_partial_evaporation()
+
+    use venus_cloud_constants_mod, only : h2so4_saturation_mmr
+
+    implicit none
+
+    real(r_def) :: q_sat, h2so4, h2o, acid(4), acid_0(4), dtheta
+    real(r_def) :: sulphur_0, water_0
+    integer(i_def) :: j
+
+    call set_config( .true._l_def )
+    q_sat  = h2so4_saturation_mmr( pressure, temperature, -11.695_r_def )
+    h2so4  = q_sat - 1.0e-7_r_def
+    h2o    = 1.0e-5_r_def
+    acid_0 = (/ 4.0e-7_r_def, 3.0e-7_r_def, 2.0e-7_r_def, 1.0e-7_r_def /)
+    acid   = acid_0
+    sulphur_0 = h2so4 + sum( acid )
+    water_0   = total_water( h2o, acid )
+
+    call run_level( h2so4, h2o, acid, dtheta )
+
+    @assertEqual( q_sat, h2so4, tol * q_sat )
+    do j = 1, 4
+      @assertEqual( 0.9_r_def * acid_0(j), acid(j), tol * acid_0(j) )
+    end do
+    @assertEqual( sulphur_0, h2so4 + sum( acid ), tol * sulphur_0 )
+    @assertEqual( water_0, total_water( h2o, acid ), tol * water_0 )
+    @assertTrue( dtheta < 0.0_r_def )
+
+  end subroutine test_partial_evaporation
+
+  !> Subsaturated, less cloud than the deficit: all the cloud evaporates
+  @test
+  subroutine test_full_evaporation()
+
+    use venus_cloud_constants_mod, only : h2so4_saturation_mmr
+
+    implicit none
+
+    real(r_def) :: q_sat, h2so4, h2o, acid(4), dtheta
+    real(r_def) :: sulphur_0, water_0
+
+    call set_config( .true._l_def )
+    q_sat = h2so4_saturation_mmr( pressure, temperature, -11.695_r_def )
+    h2so4 = q_sat - 1.0e-6_r_def
+    h2o   = 1.0e-5_r_def
+    acid  = (/ 4.0e-8_r_def, 3.0e-8_r_def, 2.0e-8_r_def, 1.0e-8_r_def /)
+    sulphur_0 = h2so4 + sum( acid )
+    water_0   = total_water( h2o, acid )
+
+    call run_level( h2so4, h2o, acid, dtheta )
+
+    @assertEqual( 0.0_r_def, sum( acid ) )
+    @assertEqual( sulphur_0, h2so4, tol * sulphur_0 )
+    @assertEqual( water_0, h2o, tol * water_0 )
+
+  end subroutine test_full_evaporation
+
+  !> Subsaturated with no cloud: nothing changes
+  @test
+  subroutine test_no_cloud_subsaturated()
+
+    use venus_cloud_constants_mod, only : h2so4_saturation_mmr
+
+    implicit none
+
+    real(r_def) :: q_sat, h2so4, h2o, acid(4), dtheta
+
+    call set_config( .true._l_def )
+    q_sat = h2so4_saturation_mmr( pressure, temperature, -11.695_r_def )
+    h2so4 = 0.5_r_def * q_sat
+    h2o   = 1.0e-5_r_def
+    acid  = 0.0_r_def
+
+    call run_level( h2so4, h2o, acid, dtheta )
+
+    @assertEqual( 0.5_r_def * q_sat, h2so4 )
+    @assertEqual( 1.0e-5_r_def, h2o )
+    @assertEqual( 0.0_r_def, sum( acid ) )
+    @assertEqual( 0.0_r_def, dtheta )
+
+  end subroutine test_no_cloud_subsaturated
+
+  !> Latent heat switched off: condensation leaves theta unchanged
+  @test
+  subroutine test_latent_heat_off()
+
+    use venus_cloud_constants_mod, only : h2so4_saturation_mmr
+
+    implicit none
+
+    real(r_def) :: q_sat, h2so4, h2o, acid(4), dtheta
+
+    call set_config( .false._l_def )
+    q_sat = h2so4_saturation_mmr( pressure, temperature, -11.695_r_def )
+    h2so4 = q_sat + 1.0e-6_r_def
+    h2o   = 1.0e-4_r_def
+    acid  = 0.0_r_def
+
+    call run_level( h2so4, h2o, acid, dtheta )
+
+    @assertEqual( q_sat, h2so4, tol * q_sat )
+    @assertEqual( 0.0_r_def, dtheta )
+
+  end subroutine test_latent_heat_off
+
+end module venus_cloud_condensation_kernel_mod_test

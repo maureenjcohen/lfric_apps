@@ -1,0 +1,233 @@
+!-----------------------------------------------------------------------------
+! (c) Crown copyright 2026 Met Office. All rights reserved.
+! The file LICENCE, distributed with this code, contains details of the terms
+! under which the code may be used.
+!-----------------------------------------------------------------------------
+! Some of the content of this file has been produced with the assistance of
+! Anthropic Claude Opus 5.5 (Claude Code).
+!-----------------------------------------------------------------------------
+!> Test the Venus cloud sedimentation kernel on a four-layer column from
+!> 50 to 54 km.
+module venus_cloud_sedimentation_kernel_mod_test
+
+  use constants_mod, only : r_def, i_def, l_def
+  use funit
+
+  implicit none
+
+  private
+  public :: test_single_level, test_mass_conserved, test_long_step
+
+  integer(i_def), parameter :: nlayers = 4
+  real(r_def),    parameter :: gravity = 8.87_r_def
+  real(r_def),    parameter :: planet_radius = 6051.8e3_r_def
+  real(r_def),    parameter :: tol = 1.0e-12_r_def
+
+contains
+
+  !> Namelist with the spectral file's mode set. Settings for the other
+  !> kernels are not used here.
+  subroutine set_config()
+
+    use feign_config_mod, only : feign_venus_cloud_config
+
+    implicit none
+
+    call feign_venus_cloud_config(                                         &
+         venus_cloud_on            = .true.,                                &
+         venus_cloud_chemistry     = .true.,                                &
+         venus_cloud_sedimentation = .true.,                                &
+         venus_cloud_diffusion     = .true.,                                &
+         venus_cloud_latent_heat   = .true.,                                &
+         mode_median_radius = (/ 0.30e-6_r_def, 1.00e-6_r_def,              &
+                                 1.40e-6_r_def, 3.65e-6_r_def /),           &
+         mode_sigma         = (/ 1.56_r_def, 1.29_r_def,                    &
+                                 1.23_r_def, 1.28_r_def /),                 &
+         mode_acid_fraction = (/ 0.75_r_def, 0.75_r_def,                    &
+                                 0.956_r_def, 0.956_r_def /),               &
+         mode_density       = (/ 1675.0_r_def, 1675.0_r_def,                &
+                                 1835.0_r_def, 1835.0_r_def /),             &
+         h2so4_ln_p0        = -11.695_r_def,                                &
+         haus_z_base        = (/ 49.0e3_r_def, 65.0e3_r_def,                &
+                                 49.0e3_r_def, 49.0e3_r_def /),             &
+         haus_z_depth       = (/ 16.0e3_r_def, 1.0e3_r_def,                 &
+                                 11.0e3_r_def, 8.0e3_r_def /),              &
+         haus_h_upper       = (/ 3.5e3_r_def, 3.5e3_r_def,                  &
+                                 1.0e3_r_def, 1.0e3_r_def /),               &
+         haus_h_lower       = (/ 1.0e3_r_def, 3.0e3_r_def,                  &
+                                 0.1e3_r_def, 0.5e3_r_def /),               &
+         haus_n0            = (/ 193.5e6_r_def, 100.0e6_r_def,              &
+                                 50.0e6_r_def, 14.0e6_r_def /),             &
+         split_fixed_above  = 68.0e3_r_def,                                 &
+         so2_relax_time     = 5.0e4_r_def,                                  &
+         o_ref_height       = (/ 0.0_r_def, 100.0e3_r_def /),               &
+         o_ref_log10_vmr    = (/ -9.0_r_def, -9.0_r_def /),                 &
+         co_height          = (/ 0.0_r_def, 100.0e3_r_def /),               &
+         co_log10_vmr       = (/ -5.0_r_def, -5.0_r_def /),                 &
+         so2_ref_height     = (/ 0.0_r_def, 100.0e3_r_def /),               &
+         so2_ref_log10_vmr  = (/ -4.0_r_def, -4.0_r_def /),                 &
+         kz_lower           = 0.2_r_def,                                    &
+         kz_upper           = 4.0_r_def,                                    &
+         kz_z_lower         = 45.0e3_r_def,                                 &
+         kz_z_upper         = 60.0e3_r_def )
+
+  end subroutine set_config
+
+  !> Column state: Wtheta levels every 1 km from 50 km, W3 points midway,
+  !> density, pressure and temperature falling with height
+  subroutine column( z_wth, z_w3, rho, p, t )
+
+    implicit none
+
+    real(r_def), intent(out) :: z_wth(0:nlayers), z_w3(0:nlayers-1)
+    real(r_def), intent(out) :: rho(0:nlayers), p(0:nlayers), t(0:nlayers)
+
+    integer(i_def) :: k
+
+    do k = 0, nlayers
+      z_wth(k) = 50.0e3_r_def + 1000.0_r_def * real( k, r_def )
+      rho(k)   = 1.5_r_def * exp( -real( k, r_def ) / 6.0_r_def )
+      t(k)     = 340.0_r_def - 8.0_r_def * real( k, r_def )
+      p(k)     = rho(k) * 191.4_r_def * t(k)
+    end do
+    do k = 0, nlayers - 1
+      z_w3(k) = 0.5_r_def * ( z_wth(k) + z_wth(k+1) )
+    end do
+
+  end subroutine column
+
+  !> Run the kernel on the column
+  subroutine run( q, mode, shallow, dt )
+
+    use venus_cloud_sedimentation_kernel_mod, only : venus_cloud_sedimentation_code
+
+    implicit none
+
+    real(r_def),    intent(inout) :: q(0:nlayers)
+    integer(i_def), intent(in)    :: mode
+    logical(l_def), intent(in)    :: shallow
+    real(r_def),    intent(in)    :: dt
+
+    integer(i_def), parameter :: ndf_wth = 2, undf_wth = nlayers + 1
+    integer(i_def), parameter :: ndf_w3 = 1, undf_w3 = nlayers
+    integer(i_def) :: map_wth(ndf_wth), map_w3(ndf_w3)
+    real(r_def) :: z_wth(0:nlayers), z_w3(0:nlayers-1)
+    real(r_def) :: rho(0:nlayers), p(0:nlayers), t(0:nlayers)
+
+    map_wth = (/ 1, 2 /)
+    map_w3  = (/ 1 /)
+    call column( z_wth, z_w3, rho, p, t )
+
+    call venus_cloud_sedimentation_code( nlayers, q, p, t, rho, z_wth, z_w3, &
+                                         mode, gravity, planet_radius,       &
+                                         shallow, dt,                        &
+                                         ndf_wth, undf_wth, map_wth,         &
+                                         ndf_w3, undf_w3, map_w3 )
+
+  end subroutine run
+
+  !> Column air mass of each control volume
+  subroutine air_masses( shallow, air_mass )
+
+    use venus_cloud_constants_mod, only : wtheta_air_mass
+
+    implicit none
+
+    logical(l_def), intent(in)  :: shallow
+    real(r_def),    intent(out) :: air_mass(0:nlayers)
+
+    real(r_def) :: z_wth(0:nlayers), z_w3(0:nlayers-1)
+    real(r_def) :: rho(0:nlayers), p(0:nlayers), t(0:nlayers)
+
+    call column( z_wth, z_w3, rho, p, t )
+    call wtheta_air_mass( nlayers, rho, z_wth, z_w3, planet_radius, shallow, &
+                          air_mass )
+
+  end subroutine air_masses
+
+  !> Cloud at one level only: it moves to the level below at the fall
+  !> speed, in a shallow atmosphere
+  @test
+  subroutine test_single_level()
+
+    use venus_cloud_constants_mod, only : co2_viscosity, co2_mean_free_path, &
+                                          fall_speed, effective_radius
+
+    implicit none
+
+    integer(i_def), parameter :: mode = 4
+    real(r_def) :: q(0:nlayers), air_mass(0:nlayers)
+    real(r_def) :: z_wth(0:nlayers), z_w3(0:nlayers-1)
+    real(r_def) :: rho(0:nlayers), p(0:nlayers), t(0:nlayers)
+    real(r_def) :: eta, speed, flux
+
+    call set_config()
+    q(:) = 0.0_r_def
+    q(2) = 1.0e-6_r_def
+
+    call run( q, mode, .true._l_def, 600.0_r_def )
+
+    call column( z_wth, z_w3, rho, p, t )
+    call air_masses( .true._l_def, air_mass )
+    eta   = co2_viscosity( t(2) )
+    speed = fall_speed( effective_radius( 3.65e-6_r_def, 1.28_r_def ), &
+                        1835.0_r_def, eta,                             &
+                        co2_mean_free_path( eta, p(2), t(2) ), gravity )
+    flux  = rho(2) * speed * 600.0_r_def * 1.0e-6_r_def
+
+    @assertEqual( 0.0_r_def, q(0) )
+    @assertEqual( flux / air_mass(1), q(1), tol * q(1) )
+    @assertEqual( 1.0e-6_r_def - flux / air_mass(2), q(2), tol * 1.0e-6_r_def )
+    @assertEqual( 0.0_r_def, q(3) )
+    @assertEqual( 0.0_r_def, q(4) )
+
+  end subroutine test_single_level
+
+  !> Every mode conserves the column mass in the deep geometry, and the top
+  !> level only loses
+  @test
+  subroutine test_mass_conserved()
+
+    implicit none
+
+    real(r_def)    :: q(0:nlayers), q_0(0:nlayers), air_mass(0:nlayers)
+    real(r_def)    :: mass_0
+    integer(i_def) :: mode
+
+    call set_config()
+    call air_masses( .false._l_def, air_mass )
+    q_0 = (/ 2.0e-6_r_def, 5.0e-6_r_def, 1.0e-6_r_def, 4.0e-6_r_def, 3.0e-6_r_def /)
+    mass_0 = sum( air_mass * q_0 )
+
+    do mode = 1, 4
+      q = q_0
+      call run( q, mode, .false._l_def, 600.0_r_def )
+      @assertEqual( mass_0, sum( air_mass * q ), tol * mass_0 )
+      @assertTrue( q(nlayers) < q_0(nlayers) )
+    end do
+
+  end subroutine test_mass_conserved
+
+  !> A step far longer than the fall time across a level: the flux limiter
+  !> keeps the cloud non-negative and the column mass conserved
+  @test
+  subroutine test_long_step()
+
+    implicit none
+
+    real(r_def) :: q(0:nlayers), air_mass(0:nlayers), mass_0
+
+    call set_config()
+    call air_masses( .false._l_def, air_mass )
+    q(:) = 1.0e-6_r_def
+    mass_0 = sum( air_mass * q )
+
+    call run( q, 4_i_def, .false._l_def, 1.0e9_r_def )
+
+    @assertTrue( all( q >= 0.0_r_def ) )
+    @assertEqual( 0.0_r_def, q(nlayers) )
+    @assertEqual( mass_0, sum( air_mass * q ), tol * mass_0 )
+
+  end subroutine test_long_step
+
+end module venus_cloud_sedimentation_kernel_mod_test

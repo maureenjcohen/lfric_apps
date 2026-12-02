@@ -1,0 +1,230 @@
+!-----------------------------------------------------------------------------
+! (c) Crown copyright 2026 Met Office. All rights reserved.
+! The file LICENCE, distributed with this code, contains details of the terms
+! under which the code may be used.
+!-----------------------------------------------------------------------------
+! Some of the content of this file has been produced with the assistance of
+! Anthropic Claude Opus 5.5 (Claude Code).
+!-----------------------------------------------------------------------------
+!> Test the Venus cloud tracer diffusion kernel on a five-layer column from
+!> 40 to 65 km, which spans the change in eddy diffusivity.
+module venus_cloud_diffusion_kernel_mod_test
+
+  use constants_mod, only : r_def, i_def, l_def
+  use funit
+
+  implicit none
+
+  private
+  public :: test_eddy_diffusivity, test_uniform_unchanged, &
+            test_mass_conserved, test_long_step_mixes
+
+  integer(i_def), parameter :: nlayers = 5
+  real(r_def),    parameter :: planet_radius = 6051.8e3_r_def
+  real(r_def),    parameter :: tol = 1.0e-12_r_def
+
+contains
+
+  !> Namelist with Karyu et al. Fig. 1a diffusivities. Settings for the
+  !> other kernels are not used here.
+  subroutine set_config()
+
+    use feign_config_mod, only : feign_venus_cloud_config
+
+    implicit none
+
+    call feign_venus_cloud_config(                                         &
+         venus_cloud_on            = .true.,                                &
+         venus_cloud_chemistry     = .true.,                                &
+         venus_cloud_sedimentation = .true.,                                &
+         venus_cloud_diffusion     = .true.,                                &
+         venus_cloud_latent_heat   = .true.,                                &
+         mode_median_radius = (/ 0.30e-6_r_def, 1.00e-6_r_def,              &
+                                 1.40e-6_r_def, 3.65e-6_r_def /),           &
+         mode_sigma         = (/ 1.56_r_def, 1.29_r_def,                    &
+                                 1.23_r_def, 1.28_r_def /),                 &
+         mode_acid_fraction = (/ 0.75_r_def, 0.75_r_def,                    &
+                                 0.956_r_def, 0.956_r_def /),               &
+         mode_density       = (/ 1675.0_r_def, 1675.0_r_def,                &
+                                 1835.0_r_def, 1835.0_r_def /),             &
+         h2so4_ln_p0        = -11.695_r_def,                                &
+         haus_z_base        = (/ 49.0e3_r_def, 65.0e3_r_def,                &
+                                 49.0e3_r_def, 49.0e3_r_def /),             &
+         haus_z_depth       = (/ 16.0e3_r_def, 1.0e3_r_def,                 &
+                                 11.0e3_r_def, 8.0e3_r_def /),              &
+         haus_h_upper       = (/ 3.5e3_r_def, 3.5e3_r_def,                  &
+                                 1.0e3_r_def, 1.0e3_r_def /),               &
+         haus_h_lower       = (/ 1.0e3_r_def, 3.0e3_r_def,                  &
+                                 0.1e3_r_def, 0.5e3_r_def /),               &
+         haus_n0            = (/ 193.5e6_r_def, 100.0e6_r_def,              &
+                                 50.0e6_r_def, 14.0e6_r_def /),             &
+         split_fixed_above  = 68.0e3_r_def,                                 &
+         so2_relax_time     = 5.0e4_r_def,                                  &
+         o_ref_height       = (/ 0.0_r_def, 100.0e3_r_def /),               &
+         o_ref_log10_vmr    = (/ -9.0_r_def, -9.0_r_def /),                 &
+         co_height          = (/ 0.0_r_def, 100.0e3_r_def /),               &
+         co_log10_vmr       = (/ -5.0_r_def, -5.0_r_def /),                 &
+         so2_ref_height     = (/ 0.0_r_def, 100.0e3_r_def /),               &
+         so2_ref_log10_vmr  = (/ -4.0_r_def, -4.0_r_def /),                 &
+         kz_lower           = 0.2_r_def,                                    &
+         kz_upper           = 4.0_r_def,                                    &
+         kz_z_lower         = 45.0e3_r_def,                                 &
+         kz_z_upper         = 60.0e3_r_def )
+
+  end subroutine set_config
+
+  !> Column state: Wtheta levels every 5 km from 40 km, W3 points midway,
+  !> density falling with height
+  subroutine column( z_wth, z_w3, rho_wth, rho_w3 )
+
+    implicit none
+
+    real(r_def), intent(out) :: z_wth(0:nlayers), z_w3(0:nlayers-1)
+    real(r_def), intent(out) :: rho_wth(0:nlayers), rho_w3(0:nlayers-1)
+
+    integer(i_def) :: k
+
+    do k = 0, nlayers
+      z_wth(k)   = 40.0e3_r_def + 5000.0_r_def * real( k, r_def )
+      rho_wth(k) = 3.0_r_def * exp( -real( k, r_def ) / 1.2_r_def )
+    end do
+    do k = 0, nlayers - 1
+      z_w3(k)   = 0.5_r_def * ( z_wth(k) + z_wth(k+1) )
+      rho_w3(k) = sqrt( rho_wth(k) * rho_wth(k+1) )
+    end do
+
+  end subroutine column
+
+  !> Run the kernel on the column
+  subroutine run( q, dt )
+
+    use venus_cloud_diffusion_kernel_mod, only : venus_cloud_diffusion_code
+
+    implicit none
+
+    real(r_def), intent(inout) :: q(0:nlayers)
+    real(r_def), intent(in)    :: dt
+
+    integer(i_def), parameter :: ndf_wth = 2, undf_wth = nlayers + 1
+    integer(i_def), parameter :: ndf_w3 = 1, undf_w3 = nlayers
+    integer(i_def) :: map_wth(ndf_wth), map_w3(ndf_w3)
+    real(r_def) :: z_wth(0:nlayers), z_w3(0:nlayers-1)
+    real(r_def) :: rho_wth(0:nlayers), rho_w3(0:nlayers-1)
+
+    map_wth = (/ 1, 2 /)
+    map_w3  = (/ 1 /)
+    call column( z_wth, z_w3, rho_wth, rho_w3 )
+
+    call venus_cloud_diffusion_code( nlayers, q, rho_wth, rho_w3,          &
+                                     z_wth, z_w3, planet_radius,           &
+                                     .false._l_def, dt,                    &
+                                     ndf_wth, undf_wth, map_wth,           &
+                                     ndf_w3, undf_w3, map_w3 )
+
+  end subroutine run
+
+  !> Column air mass of each control volume (deep geometry)
+  subroutine air_masses( air_mass )
+
+    use venus_cloud_constants_mod, only : wtheta_air_mass
+
+    implicit none
+
+    real(r_def), intent(out) :: air_mass(0:nlayers)
+
+    real(r_def) :: z_wth(0:nlayers), z_w3(0:nlayers-1)
+    real(r_def) :: rho_wth(0:nlayers), rho_w3(0:nlayers-1)
+
+    call column( z_wth, z_w3, rho_wth, rho_w3 )
+    call wtheta_air_mass( nlayers, rho_wth, z_wth, z_w3, planet_radius, &
+                          .false._l_def, air_mass )
+
+  end subroutine air_masses
+
+  !> Constant below kz_z_lower and above kz_z_upper, geometric mean midway
+  @test
+  subroutine test_eddy_diffusivity()
+
+    use venus_cloud_diffusion_kernel_mod, only : eddy_diffusivity
+
+    implicit none
+
+    call set_config()
+
+    @assertEqual( 0.2_r_def, eddy_diffusivity( 30.0e3_r_def ), tol )
+    @assertEqual( 0.2_r_def, eddy_diffusivity( 45.0e3_r_def ), tol )
+    @assertEqual( sqrt( 0.8_r_def ), eddy_diffusivity( 52.5e3_r_def ), tol )
+    @assertEqual( 4.0_r_def, eddy_diffusivity( 60.0e3_r_def ), tol )
+    @assertEqual( 4.0_r_def, eddy_diffusivity( 80.0e3_r_def ), tol )
+
+  end subroutine test_eddy_diffusivity
+
+  !> A uniform mixing ratio is unchanged
+  @test
+  subroutine test_uniform_unchanged()
+
+    implicit none
+
+    real(r_def)    :: q(0:nlayers)
+    integer(i_def) :: k
+
+    call set_config()
+    q(:) = 3.0e-6_r_def
+
+    call run( q, 600.0_r_def )
+
+    do k = 0, nlayers
+      @assertEqual( 3.0e-6_r_def, q(k), tol * 3.0e-6_r_def )
+    end do
+
+  end subroutine test_uniform_unchanged
+
+  !> Column mass is conserved, the profile is smoothed, and it stays
+  !> positive
+  @test
+  subroutine test_mass_conserved()
+
+    implicit none
+
+    real(r_def) :: q(0:nlayers), q_0(0:nlayers), air_mass(0:nlayers), mass_0
+
+    call set_config()
+    call air_masses( air_mass )
+    q_0 = (/ 1.0e-6_r_def, 0.0_r_def, 8.0e-6_r_def, 0.0_r_def, &
+             2.0e-6_r_def, 5.0e-6_r_def /)
+    q = q_0
+    mass_0 = sum( air_mass * q_0 )
+
+    call run( q, 1.0e6_r_def )
+
+    @assertEqual( mass_0, sum( air_mass * q ), tol * mass_0 )
+    @assertTrue( all( q > 0.0_r_def ) )
+    @assertTrue( maxval( q ) < maxval( q_0 ) )
+
+  end subroutine test_mass_conserved
+
+  !> A step far longer than the diffusion time across the column: the
+  !> profile tends to the column's mass-weighted mean
+  @test
+  subroutine test_long_step_mixes()
+
+    implicit none
+
+    real(r_def)    :: q(0:nlayers), air_mass(0:nlayers), mean
+    integer(i_def) :: k
+
+    call set_config()
+    call air_masses( air_mass )
+    q = (/ 1.0e-6_r_def, 0.0_r_def, 8.0e-6_r_def, 0.0_r_def, &
+           2.0e-6_r_def, 5.0e-6_r_def /)
+    mean = sum( air_mass * q ) / sum( air_mass )
+
+    call run( q, 1.0e15_r_def )
+
+    do k = 0, nlayers
+      @assertEqual( mean, q(k), 1.0e-6_r_def * mean )
+    end do
+
+  end subroutine test_long_step_mixes
+
+end module venus_cloud_diffusion_kernel_mod_test

@@ -1,0 +1,308 @@
+!-----------------------------------------------------------------------------
+! (c) Crown copyright 2026 Met Office. All rights reserved.
+! The file LICENCE, distributed with this code, contains details of the terms
+! under which the code may be used.
+!-----------------------------------------------------------------------------
+! Some of the content of this file has been produced with the assistance of
+! Anthropic Claude Opus 5.5 (Claude Code).
+!-----------------------------------------------------------------------------
+!> Test the Venus cloud chemistry kernel.
+!>
+!> The exact SO3-H2SO4 solver is checked against closed-form solutions; the
+!> kernel against conservation of S and H atoms, R1 alone, night-side
+!> behaviour and the SO2 relaxation. Kernel cases hold one state, 250 K and
+!> 19800 Pa (about 60 km), on both levels of a one-layer column.
+module venus_cloud_chemistry_kernel_mod_test
+
+  use constants_mod, only : r_def, i_def, l_def
+  use funit
+
+  implicit none
+
+  private
+  public :: test_exact_closed_pair, test_exact_stiff, test_exact_so3_loss, &
+            test_atoms_conserved, test_r1_alone, test_night,              &
+            test_so2_relaxation
+
+  real(r_def), parameter :: pressure    = 19800.0_r_def
+  real(r_def), parameter :: temperature = 250.0_r_def
+  real(r_def), parameter :: height      = 60.0e3_r_def
+  real(r_def), parameter :: dt          = 600.0_r_def
+  real(r_def), parameter :: tol         = 1.0e-12_r_def
+
+contains
+
+  !> Namelist with uniform O, CO and SO2 reference profiles. Settings for the
+  !> other kernels are not used here.
+  subroutine set_config( so2_relax_time, o_log10_vmr, co_log10_vmr, &
+                         so2_ref_log10_vmr )
+
+    use feign_config_mod, only : feign_venus_cloud_config
+
+    implicit none
+
+    real(r_def), intent(in) :: so2_relax_time, o_log10_vmr, co_log10_vmr, &
+                               so2_ref_log10_vmr
+
+    call feign_venus_cloud_config(                                         &
+         venus_cloud_on            = .true.,                                &
+         venus_cloud_chemistry     = .true.,                                &
+         venus_cloud_sedimentation = .true.,                                &
+         venus_cloud_diffusion     = .true.,                                &
+         venus_cloud_latent_heat   = .true.,                                &
+         mode_median_radius = (/ 0.30e-6_r_def, 1.00e-6_r_def,              &
+                                 1.40e-6_r_def, 3.65e-6_r_def /),           &
+         mode_sigma         = (/ 1.56_r_def, 1.29_r_def,                    &
+                                 1.23_r_def, 1.28_r_def /),                 &
+         mode_acid_fraction = (/ 0.75_r_def, 0.75_r_def,                    &
+                                 0.956_r_def, 0.956_r_def /),               &
+         mode_density       = (/ 1675.0_r_def, 1675.0_r_def,                &
+                                 1835.0_r_def, 1835.0_r_def /),             &
+         h2so4_ln_p0        = -11.695_r_def,                                &
+         haus_z_base        = (/ 49.0e3_r_def, 65.0e3_r_def,                &
+                                 49.0e3_r_def, 49.0e3_r_def /),             &
+         haus_z_depth       = (/ 16.0e3_r_def, 1.0e3_r_def,                 &
+                                 11.0e3_r_def, 8.0e3_r_def /),              &
+         haus_h_upper       = (/ 3.5e3_r_def, 3.5e3_r_def,                  &
+                                 1.0e3_r_def, 1.0e3_r_def /),               &
+         haus_h_lower       = (/ 1.0e3_r_def, 3.0e3_r_def,                  &
+                                 0.1e3_r_def, 0.5e3_r_def /),               &
+         haus_n0            = (/ 193.5e6_r_def, 100.0e6_r_def,              &
+                                 50.0e6_r_def, 14.0e6_r_def /),             &
+         split_fixed_above  = 68.0e3_r_def,                                 &
+         so2_relax_time     = so2_relax_time,                               &
+         o_ref_height       = (/ 0.0_r_def, 100.0e3_r_def /),               &
+         o_ref_log10_vmr    = (/ o_log10_vmr, o_log10_vmr /),               &
+         co_height          = (/ 0.0_r_def, 100.0e3_r_def /),               &
+         co_log10_vmr       = (/ co_log10_vmr, co_log10_vmr /),             &
+         so2_ref_height     = (/ 0.0_r_def, 100.0e3_r_def /),               &
+         so2_ref_log10_vmr  = (/ so2_ref_log10_vmr, so2_ref_log10_vmr /),   &
+         kz_lower           = 0.2_r_def,                                    &
+         kz_upper           = 4.0_r_def,                                    &
+         kz_z_lower         = 45.0e3_r_def,                                 &
+         kz_z_upper         = 60.0e3_r_def )
+
+  end subroutine set_config
+
+  !> Run the kernel on a one-layer column whose two levels hold the same
+  !> state, and return the lower level.
+  subroutine run_level( so2, so3, h2so4, h2o, cos_zenith )
+
+    use venus_cloud_chemistry_kernel_mod, only : venus_cloud_chemistry_code
+
+    implicit none
+
+    real(r_def), intent(inout) :: so2, so3, h2so4, h2o
+    real(r_def), intent(in)    :: cos_zenith
+
+    integer(i_def), parameter :: nlayers = 1, ndf_wth = 2, undf_wth = 2
+    integer(i_def), parameter :: ndf_2d = 1, undf_2d = 1
+    integer(i_def) :: map_wth(ndf_wth), map_2d(ndf_2d)
+    real(r_def), dimension(undf_wth) :: f_so2, f_so3, f_h2so4, f_h2o, &
+                                        f_p, f_t, f_z
+    real(r_def) :: f_cos(undf_2d)
+
+    map_wth = (/ 1, 2 /)
+    map_2d  = (/ 1 /)
+    f_so2   = so2
+    f_so3   = so3
+    f_h2so4 = h2so4
+    f_h2o   = h2o
+    f_p     = pressure
+    f_t     = temperature
+    f_z     = height
+    f_cos   = cos_zenith
+
+    call venus_cloud_chemistry_code( nlayers, f_so2, f_so3, f_h2so4, f_h2o, &
+                                     f_p, f_t, f_z, f_cos, dt,             &
+                                     ndf_wth, undf_wth, map_wth,           &
+                                     ndf_2d, undf_2d, map_2d )
+
+    so2   = f_so2(1)
+    so3   = f_so3(1)
+    h2so4 = f_h2so4(1)
+    h2o   = f_h2o(1)
+
+  end subroutine run_level
+
+  !> Without R4, SO3 and H2SO4 relax to their equilibrium at rate a2 + a3,
+  !> conserving their sum
+  @test
+  subroutine test_exact_closed_pair()
+
+    use venus_cloud_chemistry_kernel_mod, only : so3_h2so4_exact
+
+    implicit none
+
+    real(r_def), parameter :: a2 = 1.0e-3_r_def, a3 = 3.0e-4_r_def
+    real(r_def) :: x, y, x_eq, x_answer
+
+    x = 1.0_r_def
+    y = 0.0_r_def
+    call so3_h2so4_exact( x, y, a2, a3, 0.0_r_def, dt )
+
+    x_eq     = a3 / ( a2 + a3 )
+    x_answer = x_eq + ( 1.0_r_def - x_eq ) * exp( -( a2 + a3 ) * dt )
+    @assertEqual( x_answer, x, tol )
+    @assertEqual( 1.0_r_def - x_answer, y, tol )
+
+  end subroutine test_exact_closed_pair
+
+  !> Hydration far faster than the step: SO3 and H2SO4 end in their
+  !> equilibrium ratio a3/a2, non-negative, without gaining sulphur
+  @test
+  subroutine test_exact_stiff()
+
+    use venus_cloud_chemistry_kernel_mod, only : so3_h2so4_exact
+
+    implicit none
+
+    real(r_def), parameter :: a2 = 1.0e3_r_def, a3 = 1.0e-2_r_def, a4 = 1.0e-6_r_def
+    real(r_def) :: x, y
+
+    x = 1.0_r_def
+    y = 0.0_r_def
+    call so3_h2so4_exact( x, y, a2, a3, a4, dt )
+
+    @assertTrue( x >= 0.0_r_def )
+    @assertTrue( y >= 0.0_r_def )
+    @assertTrue( x + y <= 1.0_r_def )
+    @assertEqual( a3 / a2, x / y, 1.0e-6_r_def * a3 / a2 )
+
+  end subroutine test_exact_stiff
+
+  !> R4 alone: SO3 decays exponentially and H2SO4 is untouched
+  @test
+  subroutine test_exact_so3_loss()
+
+    use venus_cloud_chemistry_kernel_mod, only : so3_h2so4_exact
+
+    implicit none
+
+    real(r_def), parameter :: a4 = 1.0e-3_r_def
+    real(r_def) :: x, y
+
+    x = 2.0_r_def
+    y = 0.5_r_def
+    call so3_h2so4_exact( x, y, 0.0_r_def, 0.0_r_def, a4, dt )
+
+    @assertEqual( 2.0_r_def * exp( -a4 * dt ), x, tol )
+    @assertEqual( 0.5_r_def, y, tol )
+
+  end subroutine test_exact_so3_loss
+
+  !> All four reactions on the day side, relaxation inactive: S and H atoms
+  !> are conserved
+  @test
+  subroutine test_atoms_conserved()
+
+    use venus_cloud_constants_mod, only : molar_mass_so2, molar_mass_so3,   &
+                                          molar_mass_h2so4, molar_mass_h2o
+
+    implicit none
+
+    real(r_def) :: so2, so3, h2so4, h2o, sulphur_0, hydrogen_0
+
+    call set_config( 1.0e30_r_def, -6.0_r_def, -5.0_r_def, -4.0_r_def )
+    so2   = 1.0e-4_r_def
+    so3   = 1.0e-7_r_def
+    h2so4 = 1.0e-6_r_def
+    h2o   = 3.0e-5_r_def
+    sulphur_0  = so2 / molar_mass_so2 + so3 / molar_mass_so3     &
+                 + h2so4 / molar_mass_h2so4
+    hydrogen_0 = 2.0_r_def * ( h2o / molar_mass_h2o + h2so4 / molar_mass_h2so4 )
+
+    call run_level( so2, so3, h2so4, h2o, 1.0_r_def )
+
+    @assertEqual( sulphur_0, so2 / molar_mass_so2 + so3 / molar_mass_so3   &
+                  + h2so4 / molar_mass_h2so4, tol * sulphur_0 )
+    @assertEqual( hydrogen_0, 2.0_r_def * ( h2o / molar_mass_h2o           &
+                  + h2so4 / molar_mass_h2so4 ), tol * hydrogen_0 )
+    @assertTrue( so3 >= 0.0_r_def )
+    @assertTrue( h2so4 >= 0.0_r_def )
+
+  end subroutine test_atoms_conserved
+
+  !> R1 alone (no H2O, negligible CO, relaxation inactive): SO2 decays at
+  !> rate k1 [O][M], scaled by the cosine of the zenith angle, into SO3
+  @test
+  subroutine test_r1_alone()
+
+    use venus_cloud_constants_mod, only : rate_so2_o_m, k_boltzmann,       &
+                                          molar_mass_so2, molar_mass_so3
+
+    implicit none
+
+    real(r_def), parameter :: cos_zenith = 0.5_r_def
+    real(r_def) :: so2, so3, h2so4, h2o, n_air, so2_answer
+
+    call set_config( 1.0e30_r_def, -3.0_r_def, -30.0_r_def, -4.0_r_def )
+    so2   = 1.0e-4_r_def
+    so3   = 0.0_r_def
+    h2so4 = 0.0_r_def
+    h2o   = 0.0_r_def
+
+    call run_level( so2, so3, h2so4, h2o, cos_zenith )
+
+    n_air = pressure / ( k_boltzmann * temperature )
+    so2_answer = 1.0e-4_r_def * exp( -rate_so2_o_m( temperature )          &
+                                     * 1.0e-3_r_def * cos_zenith * n_air**2 * dt )
+    @assertEqual( so2_answer, so2, tol * so2_answer )
+    @assertEqual( ( 1.0e-4_r_def - so2_answer ) / molar_mass_so2,          &
+                  so3 / molar_mass_so3, 1.0e-9_r_def * 1.0e-4_r_def / molar_mass_so2 )
+    @assertTrue( so3 > 0.0_r_def )
+
+  end subroutine test_r1_alone
+
+  !> Night side, SO2 at its reference and no SO3 or H2SO4: nothing changes
+  @test
+  subroutine test_night()
+
+    use venus_cloud_constants_mod, only : molar_mass_so2, molar_mass_co2
+
+    implicit none
+
+    real(r_def) :: so2, so3, h2so4, h2o, so2_ref
+
+    call set_config( 5.0e4_r_def, -3.0_r_def, -5.0_r_def, -4.0_r_def )
+    so2_ref = 1.0e-4_r_def * molar_mass_so2 / molar_mass_co2
+    so2   = so2_ref
+    so3   = 0.0_r_def
+    h2so4 = 0.0_r_def
+    h2o   = 3.0e-5_r_def
+
+    call run_level( so2, so3, h2so4, h2o, -0.3_r_def )
+
+    @assertEqual( so2_ref, so2, tol * so2_ref )
+    @assertEqual( 0.0_r_def, so3 )
+    @assertEqual( 0.0_r_def, h2so4 )
+    @assertEqual( 3.0e-5_r_def, h2o, tol * 3.0e-5_r_def )
+
+  end subroutine test_night
+
+  !> SO2 away from its reference relaxes towards it by exp(-dt/tau)
+  @test
+  subroutine test_so2_relaxation()
+
+    use venus_cloud_constants_mod, only : molar_mass_so2, molar_mass_co2
+
+    implicit none
+
+    real(r_def), parameter :: tau = 5.0e4_r_def
+    real(r_def) :: so2, so3, h2so4, h2o, so2_ref, so2_answer
+
+    call set_config( tau, -3.0_r_def, -5.0_r_def, -4.0_r_def )
+    so2_ref = 1.0e-4_r_def * molar_mass_so2 / molar_mass_co2
+    so2   = 2.0_r_def * so2_ref
+    so3   = 0.0_r_def
+    h2so4 = 0.0_r_def
+    h2o   = 0.0_r_def
+
+    call run_level( so2, so3, h2so4, h2o, -1.0_r_def )
+
+    so2_answer = so2_ref * ( 1.0_r_def + exp( -dt / tau ) )
+    @assertEqual( so2_answer, so2, tol * so2_answer )
+
+  end subroutine test_so2_relaxation
+
+end module venus_cloud_chemistry_kernel_mod_test
