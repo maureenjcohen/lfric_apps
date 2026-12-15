@@ -22,7 +22,8 @@ module venus_cloud_chemistry_kernel_mod_test
   private
   public :: test_exact_closed_pair, test_exact_stiff, test_exact_so3_loss, &
             test_exact_wide_rates, test_atoms_conserved, test_r1_alone,   &
-            test_night, test_so2_relaxation, test_negative_h2o
+            test_night, test_so2_relaxation, test_negative_h2o,      &
+            test_water_limited
 
   real(r_def), parameter :: pressure    = 19800.0_r_def
   real(r_def), parameter :: temperature = 250.0_r_def
@@ -384,5 +385,49 @@ contains
                   + h2so4 / molar_mass_h2so4, tol * sulphur_0 )
 
   end subroutine test_negative_h2o
+
+  !> More SO3 than H2O, at the 450 K, 5e5 Pa state of test_atoms_conserved
+  !> with R1, R4 and relaxation inactive: the exact solution with H2O held
+  !> fixed would form 1.4 times the water as H2SO4. All the water goes to
+  !> H2SO4 and no more; the rest of the sulphur stays as SO3, SO2 is
+  !> unchanged, and S and H atoms are conserved.
+  @test
+  subroutine test_water_limited()
+
+    use venus_cloud_constants_mod, only : molar_mass_so2, molar_mass_so3,   &
+                                          molar_mass_h2so4, molar_mass_h2o
+
+    implicit none
+
+    real(r_def), parameter :: so2_0 = 1.0e-4_r_def, so3_0 = 3.0e-4_r_def,  &
+                              h2so4_0 = 1.0e-5_r_def, h2o_0 = 3.0e-5_r_def
+    real(r_def) :: so2, so3, h2so4, h2o, water_mol, h2so4_answer, so3_answer
+
+    call set_config( 1.0e30_r_def, -30.0_r_def, -30.0_r_def, -4.0_r_def )
+    so2   = so2_0
+    so3   = so3_0
+    h2so4 = h2so4_0
+    h2o   = h2o_0
+    water_mol    = h2o_0 / molar_mass_h2o
+    h2so4_answer = ( h2so4_0 / molar_mass_h2so4 + water_mol ) * molar_mass_h2so4
+    so3_answer   = ( so3_0 / molar_mass_so3 - water_mol ) * molar_mass_so3
+
+    call run_level( so2, so3, h2so4, h2o, 1.0_r_def, &
+                    p=5.0e5_r_def, t=450.0_r_def )
+
+    @assertEqual( 0.0_r_def, h2o )
+    @assertEqual( h2so4_answer, h2so4, tol * h2so4_answer )
+    @assertEqual( so3_answer,   so3,   tol * so3_answer )
+    @assertEqual( so2_0,        so2,   tol * so2_0 )
+    @assertEqual( so2_0 / molar_mass_so2 + so3_0 / molar_mass_so3          &
+                  + h2so4_0 / molar_mass_h2so4,                            &
+                  so2 / molar_mass_so2 + so3 / molar_mass_so3              &
+                  + h2so4 / molar_mass_h2so4,                              &
+                  tol * so2_0 / molar_mass_so2 )
+    @assertEqual( h2o_0 / molar_mass_h2o + h2so4_0 / molar_mass_h2so4,     &
+                  h2o / molar_mass_h2o + h2so4 / molar_mass_h2so4,         &
+                  tol * h2o_0 / molar_mass_h2o )
+
+  end subroutine test_water_limited
 
 end module venus_cloud_chemistry_kernel_mod_test

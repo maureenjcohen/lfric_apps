@@ -24,9 +24,10 @@
 !!          atmosphere, and the exact solution is stable at any timestep.
 !!          Sulphur lost from SO3 and H2SO4 goes to SO2, so sulphur is
 !!          conserved. H2O changes by one molecule per H2SO4 formed or
-!!          destroyed. Finally SO2 relaxes towards its reference profile with
-!!          time scale so2_relax_time (Karyu Eq. 6, with the sign that makes
-!!          it a relaxation).
+!!          destroyed, and the H2SO4 formed in a step is limited to the H2O
+!!          present, so hydrogen is conserved too. Finally SO2 relaxes
+!!          towards its reference profile with time scale so2_relax_time
+!!          (Karyu Eq. 6, with the sign that makes it a relaxation).
 !!
 !!          Fields are mass mixing ratios (kg per kg of air), on lowest-order
 !!          Wtheta.
@@ -135,7 +136,7 @@ contains
     real(kind=r_def)    :: n_air, sun
     real(kind=r_def)    :: v_so2, v_so3, v_h2so4, v_h2o, v_so2_ref
     real(kind=r_def)    :: n_o_atoms, n_co_molecules, n_h2o_molecules
-    real(kind=r_def)    :: loss_so2, sulphur_before, h2so4_before
+    real(kind=r_def)    :: loss_so2, sulphur_before, h2so4_before, h2so4_formed
     real(kind=r_def)    :: a2, a3, a4
 
     ! Profiles read from the namelist hold missing data beyond their length
@@ -178,9 +179,19 @@ contains
       h2so4_before   = v_h2so4
       call so3_h2so4_exact( v_so3, v_h2so4, a2, a3, a4, dt )
       v_so2 = v_so2 + ( sulphur_before - v_so3 - v_h2so4 )
-      ! Without water R2 and R3 do not act, so a negative H2O is left as it is
+      ! Without water R2 and R3 do not act, so a negative H2O is left as it is.
+      ! R2 uses one H2O per H2SO4 formed, but its rate holds H2O at the
+      ! start-of-step value, so the net H2SO4 formed is capped at the water
+      ! present; the sulphur beyond the cap stays as SO3.
       if ( v_h2o > 0.0_r_def ) then
-        v_h2o = max( v_h2o - ( v_h2so4 - h2so4_before ), 0.0_r_def )
+        h2so4_formed = v_h2so4 - h2so4_before
+        if ( h2so4_formed > v_h2o ) then
+          v_so3   = v_so3 + ( h2so4_formed - v_h2o )
+          v_h2so4 = h2so4_before + v_h2o
+          v_h2o   = 0.0_r_def
+        else
+          v_h2o = v_h2o - h2so4_formed
+        end if
       end if
 
       ! SO2 relaxation towards the reference profile
