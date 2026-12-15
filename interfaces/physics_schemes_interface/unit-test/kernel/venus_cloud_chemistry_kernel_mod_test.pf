@@ -10,8 +10,11 @@
 !>
 !> The exact SO3-H2SO4 solver is checked against closed-form solutions; the
 !> kernel against conservation of S and H atoms, R1 alone, night-side
-!> behaviour and the SO2 relaxation. Kernel cases hold one state, 250 K and
-!> 19800 Pa (about 60 km), on both levels of a one-layer column.
+!> behaviour, the SO2 relaxation, the limit of H2SO4 formation by the water
+!> present, net H2SO4 decomposition, and negative inputs. Kernel cases hold
+!> one state on both levels of a one-layer column: 250 K and 19800 Pa (about
+!> 60 km) unless the test sets 450 K and 5e5 Pa, where R2 and R3 act within
+!> the step.
 module venus_cloud_chemistry_kernel_mod_test
 
   use constants_mod, only : r_def, i_def, l_def
@@ -23,7 +26,8 @@ module venus_cloud_chemistry_kernel_mod_test
   public :: test_exact_closed_pair, test_exact_stiff, test_exact_so3_loss, &
             test_exact_wide_rates, test_atoms_conserved, test_r1_alone,   &
             test_night, test_so2_relaxation, test_negative_h2o,      &
-            test_water_limited
+            test_water_limited, test_decomposition,                  &
+            test_negative_sulphur_inert, test_negative_h2so4_increment
 
   real(r_def), parameter :: pressure    = 19800.0_r_def
   real(r_def), parameter :: temperature = 250.0_r_def
@@ -429,5 +433,128 @@ contains
                   tol * h2o_0 / molar_mass_h2o )
 
   end subroutine test_water_limited
+
+  !> H2SO4 far above its equilibrium with SO3, at 450 K and 5e5 Pa with R1,
+  !> R4 and relaxation inactive: net decomposition by R3. H2SO4 falls, SO3
+  !> and H2O rise by the same number of molecules, SO2 is unchanged.
+  @test
+  subroutine test_decomposition()
+
+    use venus_cloud_constants_mod, only : molar_mass_so3, molar_mass_h2so4, &
+                                          molar_mass_h2o
+
+    implicit none
+
+    real(r_def), parameter :: so2_0 = 1.0e-4_r_def, so3_0 = 0.0_r_def,     &
+                              h2so4_0 = 1.0e-4_r_def, h2o_0 = 3.0e-5_r_def
+    real(r_def) :: so2, so3, h2so4, h2o, lost_mol
+
+    call set_config( 1.0e30_r_def, -30.0_r_def, -30.0_r_def, -4.0_r_def )
+    so2   = so2_0
+    so3   = so3_0
+    h2so4 = h2so4_0
+    h2o   = h2o_0
+
+    call run_level( so2, so3, h2so4, h2o, 1.0_r_def, &
+                    p=5.0e5_r_def, t=450.0_r_def )
+
+    lost_mol = ( h2so4_0 - h2so4 ) / molar_mass_h2so4
+    @assertTrue( lost_mol > 0.0_r_def )
+    @assertEqual( lost_mol, ( so3 - so3_0 ) / molar_mass_so3,             &
+                  tol * h2so4_0 / molar_mass_h2so4 )
+    @assertEqual( lost_mol, ( h2o - h2o_0 ) / molar_mass_h2o,             &
+                  tol * h2so4_0 / molar_mass_h2so4 )
+    @assertEqual( so2_0, so2, tol * so2_0 )
+
+  end subroutine test_decomposition
+
+  !> Negative sulphur inputs that no reaction can act on leave every
+  !> species exactly as it came in, with relaxation inactive: (a) SO2, SO3
+  !> and H2SO4 all negative on the day side with water present; (b) H2SO4
+  !> negative with a trace of water, at night; (c) H2SO4 negative with no
+  !> water, at night. The relaxation computes SO2 as ref + (SO2 - ref) e,
+  !> so in (a) SO2 carries rounding at the scale of the 1e-4 reference,
+  !> about 1e-20 kg/kg; its check uses an absolute tolerance of 1e-19 kg/kg.
+  @test
+  subroutine test_negative_sulphur_inert()
+
+    implicit none
+
+    real(r_def), parameter :: undershoot = -1.0e-12_r_def
+    real(r_def), parameter :: so2_rounding = 1.0e-19_r_def
+    real(r_def) :: so2, so3, h2so4, h2o
+
+    call set_config( 1.0e30_r_def, -6.0_r_def, -5.0_r_def, -4.0_r_def )
+
+    ! (a)
+    so2   = undershoot
+    so3   = undershoot
+    h2so4 = undershoot
+    h2o   = 3.0e-5_r_def
+    call run_level( so2, so3, h2so4, h2o, 1.0_r_def )
+    @assertEqual( undershoot, so2,   so2_rounding )
+    @assertEqual( undershoot, so3,   tol * abs( undershoot ) )
+    @assertEqual( undershoot, h2so4, tol * abs( undershoot ) )
+    @assertEqual( 3.0e-5_r_def, h2o, tol * 3.0e-5_r_def )
+
+    ! (b)
+    so2   = 1.0e-4_r_def
+    so3   = 0.0_r_def
+    h2so4 = undershoot
+    h2o   = 1.0e-14_r_def
+    call run_level( so2, so3, h2so4, h2o, -1.0_r_def )
+    @assertEqual( 1.0e-4_r_def, so2, tol * 1.0e-4_r_def )
+    @assertEqual( 0.0_r_def, so3 )
+    @assertEqual( undershoot, h2so4, tol * abs( undershoot ) )
+    @assertEqual( 1.0e-14_r_def, h2o, tol * 1.0e-14_r_def )
+
+    ! (c)
+    so2   = 1.0e-4_r_def
+    so3   = 0.0_r_def
+    h2so4 = undershoot
+    h2o   = 0.0_r_def
+    call run_level( so2, so3, h2so4, h2o, -1.0_r_def )
+    @assertEqual( 1.0e-4_r_def, so2, tol * 1.0e-4_r_def )
+    @assertEqual( 0.0_r_def, so3 )
+    @assertEqual( undershoot, h2so4, tol * abs( undershoot ) )
+    @assertEqual( 0.0_r_def, h2o )
+
+  end subroutine test_negative_sulphur_inert
+
+  !> A negative H2SO4 input does not change the reactions: at the 450 K,
+  !> 5e5 Pa state of test_atoms_conserved, a run from H2SO4 = -1e-7 gives
+  !> the same SO2, SO3 and H2O as a run from H2SO4 = 0, and an H2SO4 lower
+  !> by exactly 1e-7.
+  @test
+  subroutine test_negative_h2so4_increment()
+
+    implicit none
+
+    real(r_def), parameter :: undershoot = -1.0e-7_r_def
+    real(r_def) :: so2_a, so3_a, h2so4_a, h2o_a
+    real(r_def) :: so2_b, so3_b, h2so4_b, h2o_b
+
+    call set_config( 1.0e30_r_def, -12.0_r_def, -3.0_r_def, -4.0_r_def )
+    so2_a   = 1.0e-4_r_def
+    so3_a   = 1.0e-5_r_def
+    h2so4_a = 0.0_r_def
+    h2o_a   = 3.0e-5_r_def
+    so2_b   = so2_a
+    so3_b   = so3_a
+    h2so4_b = undershoot
+    h2o_b   = h2o_a
+
+    call run_level( so2_a, so3_a, h2so4_a, h2o_a, 1.0_r_def, &
+                    p=5.0e5_r_def, t=450.0_r_def )
+    call run_level( so2_b, so3_b, h2so4_b, h2o_b, 1.0_r_def, &
+                    p=5.0e5_r_def, t=450.0_r_def )
+
+    @assertTrue( h2so4_a > abs( undershoot ) )
+    @assertEqual( so2_a, so2_b, tol * so2_a )
+    @assertEqual( so3_a, so3_b, tol * so3_a )
+    @assertEqual( h2o_a, h2o_b, tol * h2o_a )
+    @assertEqual( h2so4_a + undershoot, h2so4_b, tol * h2so4_a )
+
+  end subroutine test_negative_h2so4_increment
 
 end module venus_cloud_chemistry_kernel_mod_test

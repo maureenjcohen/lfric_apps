@@ -29,6 +29,10 @@
 !!          towards its reference profile with time scale so2_relax_time
 !!          (Karyu Eq. 6, with the sign that makes it a relaxation).
 !!
+!!          The reactions see only the non-negative part of SO2, SO3 and
+!!          H2SO4, and each species changes by the reaction increments, so a
+!!          negative input drives no reaction and S and H stay conserved.
+!!
 !!          Fields are mass mixing ratios (kg per kg of air), on lowest-order
 !!          Wtheta.
 module venus_cloud_chemistry_kernel_mod
@@ -136,7 +140,8 @@ contains
     real(kind=r_def)    :: n_air, sun
     real(kind=r_def)    :: v_so2, v_so3, v_h2so4, v_h2o, v_so2_ref
     real(kind=r_def)    :: n_o_atoms, n_co_molecules, n_h2o_molecules
-    real(kind=r_def)    :: loss_so2, sulphur_before, h2so4_before, h2so4_formed
+    real(kind=r_def)    :: loss_so2, so3_pos, h2so4_pos
+    real(kind=r_def)    :: d_so3, d_h2so4, excess
     real(kind=r_def)    :: a2, a3, a4
 
     ! Profiles read from the namelist hold missing data beyond their length
@@ -156,12 +161,18 @@ contains
       v_h2so4 = h2so4(idx) * molar_mass_co2 / molar_mass_h2so4
       v_h2o   = h2o(idx)   * molar_mass_co2 / molar_mass_h2o
 
+      ! The reactions see only the non-negative part of each sulphur species,
+      ! and their increments are added to the input values, so a negative
+      ! input (a transport undershoot) never drives a reaction and is never
+      ! read as a reaction product.
+
       ! R1: exact first-order loss of SO2 to SO3
       n_o_atoms = sun * n_air                                                &
                   * profile_value( height_wth(idx), o_ref_height(1:n_o),     &
                                    o_ref_log10_vmr(1:n_o) )
-      loss_so2 = v_so2 * ( 1.0_r_def - exp( -rate_so2_o_m(temperature(idx)) &
-                                            * n_o_atoms * n_air * dt ) )
+      loss_so2 = max( v_so2, 0.0_r_def )                                     &
+                 * ( 1.0_r_def - exp( -rate_so2_o_m(temperature(idx))        &
+                                      * n_o_atoms * n_air * dt ) )
       v_so2 = v_so2 - loss_so2
       v_so3 = v_so3 + loss_so2
 
@@ -175,24 +186,31 @@ contains
       a3 = rate_h2so4_h2o( temperature(idx) ) * n_h2o_molecules
       a4 = rate_so3_co( temperature(idx) )    * n_co_molecules
 
-      sulphur_before = v_so3 + v_h2so4
-      h2so4_before   = v_h2so4
-      call so3_h2so4_exact( v_so3, v_h2so4, a2, a3, a4, dt )
-      v_so2 = v_so2 + ( sulphur_before - v_so3 - v_h2so4 )
+      so3_pos   = max( v_so3,   0.0_r_def )
+      h2so4_pos = max( v_h2so4, 0.0_r_def )
+      d_so3     = so3_pos
+      d_h2so4   = h2so4_pos
+      call so3_h2so4_exact( d_so3, d_h2so4, a2, a3, a4, dt )
+      d_so3   = d_so3   - so3_pos
+      d_h2so4 = d_h2so4 - h2so4_pos
+      ! Sulphur lost from the SO3-H2SO4 pair goes to SO2
+      v_so2 = v_so2 - ( d_so3 + d_h2so4 )
       ! Without water R2 and R3 do not act, so a negative H2O is left as it is.
       ! R2 uses one H2O per H2SO4 formed, but its rate holds H2O at the
       ! start-of-step value, so the net H2SO4 formed is capped at the water
       ! present; the sulphur beyond the cap stays as SO3.
       if ( v_h2o > 0.0_r_def ) then
-        h2so4_formed = v_h2so4 - h2so4_before
-        if ( h2so4_formed > v_h2o ) then
-          v_so3   = v_so3 + ( h2so4_formed - v_h2o )
-          v_h2so4 = h2so4_before + v_h2o
+        if ( d_h2so4 > v_h2o ) then
+          excess  = d_h2so4 - v_h2o
+          d_so3   = d_so3 + excess
+          d_h2so4 = v_h2o
           v_h2o   = 0.0_r_def
         else
-          v_h2o = v_h2o - h2so4_formed
+          v_h2o = v_h2o - d_h2so4
         end if
       end if
+      v_so3   = v_so3   + d_so3
+      v_h2so4 = v_h2so4 + d_h2so4
 
       ! SO2 relaxation towards the reference profile
       v_so2_ref = profile_value( height_wth(idx), so2_ref_height(1:n_so2),   &
