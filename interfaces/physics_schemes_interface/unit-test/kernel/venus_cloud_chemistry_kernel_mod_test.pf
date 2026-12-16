@@ -277,10 +277,8 @@ contains
     @assertEqual( so3_answer,   so3,   1.0e-10_r_def * so3_answer )
     @assertEqual( h2so4_answer, h2so4, 1.0e-10_r_def * h2so4_answer )
     @assertEqual( h2o_answer,   h2o,   1.0e-10_r_def * h2o_answer )
-    @assertEqual( sulphur_0, so2 / molar_mass_so2 + so3 / molar_mass_so3   &
-                  + h2so4 / molar_mass_h2so4, tol * sulphur_0 )
-    @assertEqual( hydrogen_0, 2.0_r_def * ( h2o / molar_mass_h2o           &
-                  + h2so4 / molar_mass_h2so4 ), tol * hydrogen_0 )
+    @assertEqual( sulphur_0, so2 / molar_mass_so2 + so3 / molar_mass_so3 + h2so4 / molar_mass_h2so4, tol * sulphur_0 )
+    @assertEqual( hydrogen_0, 2.0_r_def * ( h2o / molar_mass_h2o + h2so4 / molar_mass_h2so4 ), tol * hydrogen_0 )
 
   end subroutine test_atoms_conserved
 
@@ -385,8 +383,7 @@ contains
     @assertEqual( -1.0e-12_r_def, h2o, tol * 1.0e-12_r_def )
     @assertEqual( 1.0e-6_r_def, h2so4, tol * 1.0e-6_r_def )
     @assertTrue( so3 >= 0.0_r_def )
-    @assertEqual( sulphur_0, so2 / molar_mass_so2 + so3 / molar_mass_so3   &
-                  + h2so4 / molar_mass_h2so4, tol * sulphur_0 )
+    @assertEqual( sulphur_0, so2 / molar_mass_so2 + so3 / molar_mass_so3 + h2so4 / molar_mass_h2so4, tol * sulphur_0 )
 
   end subroutine test_negative_h2o
 
@@ -406,6 +403,7 @@ contains
     real(r_def), parameter :: so2_0 = 1.0e-4_r_def, so3_0 = 3.0e-4_r_def,  &
                               h2so4_0 = 1.0e-5_r_def, h2o_0 = 3.0e-5_r_def
     real(r_def) :: so2, so3, h2so4, h2o, water_mol, h2so4_answer, so3_answer
+    real(r_def) :: sulphur_0, sulphur, hydrogen_0, hydrogen
 
     call set_config( 1.0e30_r_def, -30.0_r_def, -30.0_r_def, -4.0_r_def )
     so2   = so2_0
@@ -423,14 +421,15 @@ contains
     @assertEqual( h2so4_answer, h2so4, tol * h2so4_answer )
     @assertEqual( so3_answer,   so3,   tol * so3_answer )
     @assertEqual( so2_0,        so2,   tol * so2_0 )
-    @assertEqual( so2_0 / molar_mass_so2 + so3_0 / molar_mass_so3          &
-                  + h2so4_0 / molar_mass_h2so4,                            &
-                  so2 / molar_mass_so2 + so3 / molar_mass_so3              &
-                  + h2so4 / molar_mass_h2so4,                              &
-                  tol * so2_0 / molar_mass_so2 )
-    @assertEqual( h2o_0 / molar_mass_h2o + h2so4_0 / molar_mass_h2so4,     &
-                  h2o / molar_mass_h2o + h2so4 / molar_mass_h2so4,         &
-                  tol * h2o_0 / molar_mass_h2o )
+    ! Moles of sulphur and of hydrogen (as H2) per kg of air.
+    sulphur_0  = so2_0 / molar_mass_so2 + so3_0 / molar_mass_so3          &
+                 + h2so4_0 / molar_mass_h2so4
+    sulphur    = so2 / molar_mass_so2 + so3 / molar_mass_so3              &
+                 + h2so4 / molar_mass_h2so4
+    hydrogen_0 = h2o_0 / molar_mass_h2o + h2so4_0 / molar_mass_h2so4
+    hydrogen   = h2o / molar_mass_h2o + h2so4 / molar_mass_h2so4
+    @assertEqual( sulphur_0, sulphur, tol * so2_0 / molar_mass_so2 )
+    @assertEqual( hydrogen_0, hydrogen, tol * h2o_0 / molar_mass_h2o )
 
   end subroutine test_water_limited
 
@@ -460,10 +459,8 @@ contains
 
     lost_mol = ( h2so4_0 - h2so4 ) / molar_mass_h2so4
     @assertTrue( lost_mol > 0.0_r_def )
-    @assertEqual( lost_mol, ( so3 - so3_0 ) / molar_mass_so3,             &
-                  tol * h2so4_0 / molar_mass_h2so4 )
-    @assertEqual( lost_mol, ( h2o - h2o_0 ) / molar_mass_h2o,             &
-                  tol * h2so4_0 / molar_mass_h2so4 )
+    @assertEqual( lost_mol, ( so3 - so3_0 ) / molar_mass_so3, tol * h2so4_0 / molar_mass_h2so4 )
+    @assertEqual( lost_mol, ( h2o - h2o_0 ) / molar_mass_h2o, tol * h2so4_0 / molar_mass_h2so4 )
     @assertEqual( so2_0, so2, tol * so2_0 )
 
   end subroutine test_decomposition

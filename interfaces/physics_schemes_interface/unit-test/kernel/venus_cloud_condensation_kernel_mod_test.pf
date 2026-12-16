@@ -248,7 +248,7 @@ contains
     implicit none
 
     real(r_def) :: q_sat, h2so4, h2o, acid(4), dtheta
-    real(r_def) :: sulphur_0, water_0
+    real(r_def) :: sulphur_0, water_0, answer
 
     call set_config( .true._l_def )
     q_sat = h2so4_saturation_mmr( pressure, temperature, -11.695_r_def )
@@ -265,8 +265,9 @@ contains
     @assertTrue( sum( acid ) > 0.0_r_def )
     @assertEqual( sulphur_0, h2so4 + sum( acid ), tol * sulphur_0 )
     @assertEqual( water_0, total_water( h2o, acid ), tol * water_0 )
-    @assertEqual( ( acid_heat_341 * sum( acid ) + water_heat_341 * water_0 ) &
-                  / ( cp * exner ), dtheta, 1.0e-10_r_def * abs( dtheta ) )
+    answer = ( acid_heat_341 * sum( acid ) + water_heat_341 * water_0 )    &
+             / ( cp * exner )
+    @assertEqual( answer, dtheta, 1.0e-10_r_def * abs( dtheta ) )
 
   end subroutine test_water_limited
 

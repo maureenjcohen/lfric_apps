@@ -163,8 +163,7 @@ contains
 
     answer = r_molar * 10156.0_r_def / molar_mass_h2so4
     @assertEqual( answer, h2so4_latent_heat( 360.15_r_def ), tol * answer )
-    @assertEqual( 8.970637957609706e+05_r_def, h2so4_latent_heat( 300.0_r_def ), &
-                  tol * 8.970637957609706e+05_r_def )
+    @assertEqual( 8.970637957609706e+05_r_def, h2so4_latent_heat( 300.0_r_def ), tol * 8.970637957609706e+05_r_def )
     @assertEqual( 2.501e6_r_def, water_latent_heat( 273.15_r_def ), tol * 2.501e6_r_def )
     @assertEqual( 2.4373655e6_r_def, water_latent_heat( 300.0_r_def ), tol * 2.5e6_r_def )
 
@@ -184,8 +183,7 @@ contains
     real(r_def), parameter :: values(3)  = (/ -6.0_r_def, -4.0_r_def, -8.0_r_def /)
 
     @assertEqual( 1.0e-6_r_def, profile_value( 0.0_r_def,     heights, values ), tol * 1.0e-6_r_def )
-    @assertEqual( 3.1622776601683792e-06_r_def, profile_value( 12.5e3_r_def, heights, values ), &
-                  tol * 3.2e-6_r_def )
+    @assertEqual( 3.1622776601683792e-06_r_def, profile_value( 12.5e3_r_def, heights, values ), tol * 3.2e-6_r_def )
     @assertEqual( 1.0e-5_r_def, profile_value( 25.0e3_r_def,  heights, values ), tol * 1.0e-5_r_def )
     @assertEqual( 1.0e-8_r_def, profile_value( 100.0e3_r_def, heights, values ), tol * 1.0e-8_r_def )
 
@@ -220,8 +218,7 @@ contains
     ! Deep geometry: each volume scaled by its shell area
     call wtheta_air_mass( nlayers, rho, z_wth, z_w3, 6.0e6_r_def, .false., &
                           air_mass )
-    @assertEqual( 5000.0_r_def * ( 6.003e6_r_def / 6.0e6_r_def )**2, air_mass(2), &
-                  tol * 5000.0_r_def )
+    @assertEqual( 5000.0_r_def * ( 6.003e6_r_def / 6.0e6_r_def )**2, air_mass(2), tol * 5000.0_r_def )
 
   end subroutine test_wtheta_air_mass
 
