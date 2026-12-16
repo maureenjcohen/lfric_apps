@@ -107,10 +107,12 @@ create_rose-meta: rose-meta/$(PROJECT_NAME)/HEAD/rose-meta.conf
 rose-meta/$(PROJECT_NAME)/HEAD/rose-meta.conf:
 	$(call MESSAGE, Creating, $@)
 	$(Q)mkdir -p $(dir $@)
-	${Q}for meta_file in ./rose-meta/* ; do \
-		  if [[ $${meta_file} != *$(PROJECT_NAME)* ]]; then \
-	        echo import\=$${meta_file##*/}/${META_VN} >> $@ ; \
-		  fi \
+	${Q}prefix="import=" ; for meta_file in ./rose-meta/* ; do \
+		  case $${meta_file} in \
+		    *$(PROJECT_NAME)*) ;; \
+		    *) echo "$${prefix}$${meta_file##*/}/${META_VN}" >> $@ ; \
+		       prefix="      =" ;; \
+		  esac ; \
 	    done
 
 
