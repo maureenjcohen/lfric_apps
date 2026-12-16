@@ -42,8 +42,8 @@ SimSys_Scripts:
     ref: 77a5166b7fc656a3411aacd1fca8db76c2382863
 
 socrates:
-    source: git@github.com:MetOffice/socrates.git
-    ref: 2026.07.1
+    source: git@github.com:maureenjcohen/socrates.git
+    ref: 821d4f6ab8e76b396a63df7767de63bfb3a98bb7
 
 socrates-spectral:
     source: git@github.com:MetOffice/socrates-spectral.git
