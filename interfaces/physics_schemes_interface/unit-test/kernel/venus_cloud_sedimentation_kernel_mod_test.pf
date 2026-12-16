@@ -97,7 +97,7 @@ contains
   end subroutine column
 
   !> Run the kernel on the column
-  subroutine run( q, mode, shallow, dt )
+  subroutine run_kernel( q, mode, shallow, dt )
 
     use venus_cloud_sedimentation_kernel_mod, only : venus_cloud_sedimentation_code
 
@@ -124,7 +124,7 @@ contains
                                          ndf_wth, undf_wth, map_wth,         &
                                          ndf_w3, undf_w3, map_w3 )
 
-  end subroutine run
+  end subroutine run_kernel
 
   !> Column air mass of each control volume
   subroutine air_masses( shallow, air_mass )
@@ -174,7 +174,7 @@ contains
       q(:) = 0.0_r_def
       q(2) = 1.0e-6_r_def
 
-      call run( q, modes(i), .false._l_def, 600.0_r_def )
+      call run_kernel( q, modes(i), .false._l_def, 600.0_r_def )
 
       eta   = co2_viscosity( t(2) )
       speed = fall_speed( effective_radius( radius(i), sigma(i) ), &
@@ -210,7 +210,7 @@ contains
 
     do mode = 1, 4
       q = q_0
-      call run( q, mode, .false._l_def, 600.0_r_def )
+      call run_kernel( q, mode, .false._l_def, 600.0_r_def )
       @assertEqual( mass_0, sum( air_mass * q ), tol * mass_0 )
       @assertTrue( q(nlayers) < q_0(nlayers) )
     end do
@@ -231,7 +231,7 @@ contains
     q(:) = 1.0e-6_r_def
     mass_0 = sum( air_mass * q )
 
-    call run( q, 4_i_def, .false._l_def, 1.0e9_r_def )
+    call run_kernel( q, 4_i_def, .false._l_def, 1.0e9_r_def )
 
     @assertTrue( all( q >= 0.0_r_def ) )
     @assertEqual( 0.0_r_def, q(nlayers) )

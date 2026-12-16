@@ -97,7 +97,7 @@ contains
   end subroutine column
 
   !> Run the kernel on the column
-  subroutine run( q, dt )
+  subroutine run_kernel( q, dt )
 
     use venus_cloud_diffusion_kernel_mod, only : venus_cloud_diffusion_code
 
@@ -122,7 +122,7 @@ contains
                                      ndf_wth, undf_wth, map_wth,           &
                                      ndf_w3, undf_w3, map_w3 )
 
-  end subroutine run
+  end subroutine run_kernel
 
   !> Column air mass of each control volume (deep geometry)
   subroutine air_masses( air_mass )
@@ -173,7 +173,7 @@ contains
     call set_config()
     q(:) = 3.0e-6_r_def
 
-    call run( q, 600.0_r_def )
+    call run_kernel( q, 600.0_r_def )
 
     do k = 0, nlayers
       @assertEqual( 3.0e-6_r_def, q(k), tol * 3.0e-6_r_def )
@@ -197,7 +197,7 @@ contains
     q = q_0
     mass_0 = sum( air_mass * q_0 )
 
-    call run( q, 1.0e6_r_def )
+    call run_kernel( q, 1.0e6_r_def )
 
     @assertEqual( mass_0, sum( air_mass * q ), tol * mass_0 )
     @assertTrue( all( q > 0.0_r_def ) )
@@ -221,7 +221,7 @@ contains
            2.0e-6_r_def, 5.0e-6_r_def /)
     mean = sum( air_mass * q ) / sum( air_mass )
 
-    call run( q, 1.0e15_r_def )
+    call run_kernel( q, 1.0e15_r_def )
 
     do k = 0, nlayers
       @assertEqual( mean, q(k), 1.0e-6_r_def * mean )
