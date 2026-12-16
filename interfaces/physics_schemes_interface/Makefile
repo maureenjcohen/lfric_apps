@@ -103,15 +103,17 @@ unit-tests/build: create_rose-meta
 # before any build commands/rose-picker to create a single config file as
 # required by rose-picker.
 #
+# The driver metadata is imported as well: it supplies namelist:extrusion,
+# which bounds an array in namelist:cloud.
 create_rose-meta: rose-meta/$(PROJECT_NAME)/HEAD/rose-meta.conf
 rose-meta/$(PROJECT_NAME)/HEAD/rose-meta.conf:
 	$(call MESSAGE, Creating, $@)
 	$(Q)mkdir -p $(dir $@)
-	${Q}prefix="import=" ; for meta_file in ./rose-meta/* ; do \
+	$(Q)echo "import=lfric-driver/${META_VN}" > $@
+	${Q}for meta_file in ./rose-meta/* ; do \
 		  case $${meta_file} in \
 		    *$(PROJECT_NAME)*) ;; \
-		    *) echo "$${prefix}$${meta_file##*/}/${META_VN}" >> $@ ; \
-		       prefix="      =" ;; \
+		    *) echo "      =$${meta_file##*/}/${META_VN}" >> $@ ;; \
 		  esac ; \
 	    done
 
