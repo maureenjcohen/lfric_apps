@@ -36,7 +36,7 @@ private
 ! Contains the metadata needed by the PSy layer.
 type, public, extends(kernel_type) :: sw_kernel_type
   private
-  type(arg_type) :: meta_args(99) = (/ &
+  type(arg_type) :: meta_args(107) = (/ &
     arg_type(GH_FIELD,  GH_REAL,    GH_READWRITE, Wtheta),                    & ! sw_heating_rate_rts
     arg_type(GH_FIELD,  GH_REAL,    GH_READWRITE, ANY_DISCONTINUOUS_SPACE_1), & ! sw_down_surf_rts
     arg_type(GH_FIELD,  GH_REAL,    GH_READWRITE, ANY_DISCONTINUOUS_SPACE_1), & ! sw_direct_surf_rts
@@ -76,6 +76,14 @@ type, public, extends(kernel_type) :: sw_kernel_type
     arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! rb
     arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! tio
     arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! vo
+    arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! h2s
+    arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! h2so4
+    arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! hcl
+    arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! hf
+    arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! ocs
+    arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! s3
+    arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! s4
+    arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! so
     arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! mcl
     arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! mcf
     arg_type(GH_FIELD,  GH_REAL,    GH_READ,      Wtheta),                    & ! n_ice
@@ -191,6 +199,14 @@ contains
 !> @param[in]     rb                        Rubidium
 !> @param[in]     tio                       Titanium oxide
 !> @param[in]     vo                        Vanadium oxide
+!> @param[in]     h2s                       Hydrogen sulphide
+!> @param[in]     h2so4                     Sulphuric acid vapour
+!> @param[in]     hcl                       Hydrogen chloride
+!> @param[in]     hf                        Hydrogen fluoride
+!> @param[in]     ocs                       Carbonyl sulphide
+!> @param[in]     s3                        Trisulphur
+!> @param[in]     s4                        Tetrasulphur
+!> @param[in]     so                        Sulphur monoxide
 !> @param[in]     mcl                       Cloud liquid field
 !> @param[in]     mcf                       Cloud ice field
 !> @param[in]     n_ice                     Ice number concentration
@@ -289,6 +305,7 @@ subroutine sw_code(nlayers, n_profile, &
     stellar_irradiance_rts, orographic_correction_rts, &
     h2o, co2, o3, n2o, co, ch4, o2, so2, nh3, n2, h2, he, hcn, &
     cs, potassium, li, na, rb, tio, vo, &
+    h2s, h2so4, hcl, hf, ocs, s3, s4, so, &
     mcl, mcf, n_ice, conv_frozen_number, &
     conv_liquid_mmr, conv_frozen_mmr, &
     radiative_cloud_fraction, radiative_conv_fraction, &
@@ -366,7 +383,15 @@ subroutine sw_code(nlayers, n_profile, &
     rb_mix_ratio_now, rb_well_mixed, &
     so2_mix_ratio_now, so2_well_mixed, &
     tio_mix_ratio_now, tio_well_mixed, &
-    vo_mix_ratio_now, vo_well_mixed
+    vo_mix_ratio_now, vo_well_mixed, &
+    h2s_mix_ratio_now, h2s_well_mixed, &
+    h2so4_mix_ratio_now, h2so4_well_mixed, &
+    hcl_mix_ratio_now, hcl_well_mixed, &
+    hf_mix_ratio_now, hf_well_mixed, &
+    ocs_mix_ratio_now, ocs_well_mixed, &
+    s3_mix_ratio_now, s3_well_mixed, &
+    s4_mix_ratio_now, s4_well_mixed, &
+    so_mix_ratio_now, so_well_mixed
 
   !$ use omp_lib, only: omp_get_max_threads
 
@@ -413,7 +438,8 @@ subroutine sw_code(nlayers, n_profile, &
     conv_liquid_fraction, conv_frozen_fraction, &
     sigma_ml, sigma_mi, cloud_drop_no_conc, &
     h2o, co2, o3, n2o, co, ch4, o2, so2, nh3, n2, h2, he, hcn, &
-    cs, potassium, li, na, rb, tio, vo
+    cs, potassium, li, na, rb, tio, vo, &
+    h2s, h2so4, hcl, hf, ocs, s3, s4, so
 
   integer(i_def), dimension(undf_2d), intent(in) :: rand_seed, n_cloud_layer
 
@@ -780,6 +806,14 @@ subroutine sw_code(nlayers, n_profile, &
           so2_1d                 = so2(wth_1:wth_last),                        &
           tio_1d                 = tio(wth_1:wth_last),                        &
           vo_1d                  = vo(wth_1:wth_last),                         &
+          h2s_1d                 = h2s(wth_1:wth_last),                        &
+          h2so4_1d               = h2so4(wth_1:wth_last),                      &
+          hcl_1d                 = hcl(wth_1:wth_last),                        &
+          hf_1d                  = hf(wth_1:wth_last),                         &
+          ocs_1d                 = ocs(wth_1:wth_last),                        &
+          s3_1d                  = s3(wth_1:wth_last),                         &
+          s4_1d                  = s4(wth_1:wth_last),                         &
+          so_1d                  = so(wth_1:wth_last),                         &
           cfc11_mix_ratio        = cfc11_mix_ratio_now,                        &
           cfc113_mix_ratio       = cfc113_mix_ratio_now,                       &
           cfc12_mix_ratio        = cfc12_mix_ratio_now,                        &
@@ -805,6 +839,14 @@ subroutine sw_code(nlayers, n_profile, &
           so2_mix_ratio          = so2_mix_ratio_now,                          &
           tio_mix_ratio          = tio_mix_ratio_now,                          &
           vo_mix_ratio           = vo_mix_ratio_now,                           &
+          h2s_mix_ratio          = h2s_mix_ratio_now,                          &
+          h2so4_mix_ratio        = h2so4_mix_ratio_now,                        &
+          hcl_mix_ratio          = hcl_mix_ratio_now,                          &
+          hf_mix_ratio           = hf_mix_ratio_now,                           &
+          ocs_mix_ratio          = ocs_mix_ratio_now,                          &
+          s3_mix_ratio           = s3_mix_ratio_now,                           &
+          s4_mix_ratio           = s4_mix_ratio_now,                           &
+          so_mix_ratio           = so_mix_ratio_now,                           &
           l_ch4_well_mixed       = ch4_well_mixed,                             &
           l_co_well_mixed        = co_well_mixed,                              &
           l_co2_well_mixed       = co2_well_mixed,                             &
@@ -825,6 +867,14 @@ subroutine sw_code(nlayers, n_profile, &
           l_so2_well_mixed       = so2_well_mixed,                             &
           l_tio_well_mixed       = tio_well_mixed,                             &
           l_vo_well_mixed        = vo_well_mixed,                              &
+          l_h2s_well_mixed       = h2s_well_mixed,                             &
+          l_h2so4_well_mixed     = h2so4_well_mixed,                           &
+          l_hcl_well_mixed       = hcl_well_mixed,                             &
+          l_hf_well_mixed        = hf_well_mixed,                              &
+          l_ocs_well_mixed       = ocs_well_mixed,                             &
+          l_s3_well_mixed        = s3_well_mixed,                              &
+          l_s4_well_mixed        = s4_well_mixed,                              &
+          l_so_well_mixed        = so_well_mixed,                              &
           cos_zenith_angle       = cos_zenith_angle_rts(twod_1:twod_last),     &
           solar_irrad            = stellar_irradiance_rts(twod_1:twod_last),   &
           l_orog                 = l_orog,                                     &

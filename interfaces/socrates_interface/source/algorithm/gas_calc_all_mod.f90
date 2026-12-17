@@ -25,6 +25,7 @@ module gas_calc_all_mod
     co_mix_ratio, co_rad_opt, co_rad_opt_off, &
     co_rad_opt_constant, co_rad_opt_time_varying, &
     co_rad_opt_prognostic, co_rad_opt_ancil, &
+    co_rad_opt_profile, &
     co2_clim_fcg_levls, co2_clim_fcg_nyears, &
     co2_clim_fcg_years, co2_clim_fcg_rates, &
     co2_mix_ratio, co2_rad_opt, co2_rad_opt_off, &
@@ -45,10 +46,17 @@ module gas_calc_all_mod
     h2o_mix_ratio, h2o_rad_opt, h2o_rad_opt_off, &
     h2o_rad_opt_constant, h2o_rad_opt_time_varying, &
     h2o_rad_opt_prognostic, h2o_rad_opt_ancil, &
+    h2s_mix_ratio, h2s_rad_opt, &
+    h2s_rad_opt_constant, h2s_rad_opt_profile, &
+    h2so4_mix_ratio, h2so4_rad_opt, &
+    h2so4_rad_opt_constant, h2so4_rad_opt_profile, &
+    h2so4_rad_opt_prognostic, &
     hcfc22_clim_fcg_levls, hcfc22_clim_fcg_nyears, &
     hcfc22_clim_fcg_years, hcfc22_clim_fcg_rates, &
     hcfc22_mix_ratio, hcfc22_rad_opt, hcfc22_rad_opt_off, &
     hcfc22_rad_opt_constant, hcfc22_rad_opt_time_varying, &
+    hcl_mix_ratio, hcl_rad_opt, &
+    hcl_rad_opt_constant, hcl_rad_opt_profile, &
     hcn_clim_fcg_levls, hcn_clim_fcg_nyears, &
     hcn_clim_fcg_years, hcn_clim_fcg_rates, &
     hcn_mix_ratio, hcn_rad_opt, hcn_rad_opt_off, &
@@ -59,6 +67,8 @@ module gas_calc_all_mod
     he_mix_ratio, he_rad_opt, he_rad_opt_off, &
     he_rad_opt_constant, he_rad_opt_time_varying, &
     he_rad_opt_prognostic, he_rad_opt_ancil, &
+    hf_mix_ratio, hf_rad_opt, &
+    hf_rad_opt_constant, hf_rad_opt_profile, &
     hfc134a_clim_fcg_levls, hfc134a_clim_fcg_nyears, &
     hfc134a_clim_fcg_years, hfc134a_clim_fcg_rates, &
     hfc134a_mix_ratio, hfc134a_rad_opt, hfc134a_rad_opt_off, &
@@ -103,16 +113,24 @@ module gas_calc_all_mod
     o3_mix_ratio, o3_rad_opt, o3_rad_opt_off, &
     o3_rad_opt_constant, o3_rad_opt_time_varying, &
     o3_rad_opt_profile, o3_rad_opt_prognostic, o3_rad_opt_ancil, &
+    ocs_mix_ratio, ocs_rad_opt, &
+    ocs_rad_opt_constant, ocs_rad_opt_profile, &
     rb_clim_fcg_levls, rb_clim_fcg_nyears, &
     rb_clim_fcg_years, rb_clim_fcg_rates, &
     rb_mix_ratio, rb_rad_opt, rb_rad_opt_off, &
     rb_rad_opt_constant, rb_rad_opt_time_varying, &
     rb_rad_opt_prognostic, rb_rad_opt_ancil, &
+    s3_mix_ratio, s3_rad_opt, &
+    s3_rad_opt_constant, s3_rad_opt_profile, &
+    s4_mix_ratio, s4_rad_opt, &
+    s4_rad_opt_constant, s4_rad_opt_profile, &
     so2_clim_fcg_levls, so2_clim_fcg_nyears, &
     so2_clim_fcg_years, so2_clim_fcg_rates, &
     so2_mix_ratio, so2_rad_opt, so2_rad_opt_off, &
     so2_rad_opt_constant, so2_rad_opt_time_varying, &
     so2_rad_opt_prognostic, so2_rad_opt_ancil, &
+    so_mix_ratio, so_rad_opt, &
+    so_rad_opt_constant, so_rad_opt_profile, &
     tio_clim_fcg_levls, tio_clim_fcg_nyears, &
     tio_clim_fcg_years, tio_clim_fcg_rates, &
     tio_mix_ratio, tio_rad_opt, tio_rad_opt_off, &
@@ -133,8 +151,12 @@ module gas_calc_all_mod
   logical(l_def), public :: cs_well_mixed
   logical(l_def), public :: h2_well_mixed
   logical(l_def), public :: h2o_well_mixed
+  logical(l_def), public :: h2s_well_mixed
+  logical(l_def), public :: h2so4_well_mixed
+  logical(l_def), public :: hcl_well_mixed
   logical(l_def), public :: hcn_well_mixed
   logical(l_def), public :: he_well_mixed
+  logical(l_def), public :: hf_well_mixed
   logical(l_def), public :: k_well_mixed
   logical(l_def), public :: li_well_mixed
   logical(l_def), public :: n2_well_mixed
@@ -143,8 +165,12 @@ module gas_calc_all_mod
   logical(l_def), public :: nh3_well_mixed
   logical(l_def), public :: o2_well_mixed
   logical(l_def), public :: o3_well_mixed
+  logical(l_def), public :: ocs_well_mixed
   logical(l_def), public :: rb_well_mixed
+  logical(l_def), public :: s3_well_mixed
+  logical(l_def), public :: s4_well_mixed
   logical(l_def), public :: so2_well_mixed
+  logical(l_def), public :: so_well_mixed
   logical(l_def), public :: tio_well_mixed
   logical(l_def), public :: vo_well_mixed
 
@@ -158,9 +184,13 @@ module gas_calc_all_mod
   real(r_def), public :: cs_mix_ratio_now
   real(r_def), public :: h2_mix_ratio_now
   real(r_def), public :: h2o_mix_ratio_now
+  real(r_def), public :: h2s_mix_ratio_now
+  real(r_def), public :: h2so4_mix_ratio_now
   real(r_def), public :: hcfc22_mix_ratio_now
+  real(r_def), public :: hcl_mix_ratio_now
   real(r_def), public :: hcn_mix_ratio_now
   real(r_def), public :: he_mix_ratio_now
+  real(r_def), public :: hf_mix_ratio_now
   real(r_def), public :: hfc134a_mix_ratio_now
   real(r_def), public :: k_mix_ratio_now
   real(r_def), public :: li_mix_ratio_now
@@ -170,8 +200,12 @@ module gas_calc_all_mod
   real(r_def), public :: nh3_mix_ratio_now
   real(r_def), public :: o2_mix_ratio_now
   real(r_def), public :: o3_mix_ratio_now
+  real(r_def), public :: ocs_mix_ratio_now
   real(r_def), public :: rb_mix_ratio_now
+  real(r_def), public :: s3_mix_ratio_now
+  real(r_def), public :: s4_mix_ratio_now
   real(r_def), public :: so2_mix_ratio_now
+  real(r_def), public :: so_mix_ratio_now
   real(r_def), public :: tio_mix_ratio_now
   real(r_def), public :: vo_mix_ratio_now
 
@@ -257,7 +291,8 @@ contains
                      co_clim_fcg_levls,   &
                      co_clim_fcg_rates )
       co_well_mixed = .true.
-    case ( co_rad_opt_prognostic, co_rad_opt_ancil )
+    case ( co_rad_opt_profile, co_rad_opt_prognostic, &
+           co_rad_opt_ancil )
       co_well_mixed = .false.
     end select
 
@@ -339,6 +374,30 @@ contains
       h2o_well_mixed = .false.
     end select
 
+    ! Set MMR for H2S
+    select case ( h2s_rad_opt )
+    case ( h2s_rad_opt_constant )
+      h2s_mix_ratio_now = h2s_mix_ratio
+      h2s_well_mixed = .true.
+    case ( h2s_rad_opt_profile )
+      h2s_well_mixed = .false.
+    case default
+      h2s_mix_ratio_now = 0.0_r_def
+      h2s_well_mixed = .true.
+    end select
+
+    ! Set MMR for H2SO4
+    select case ( h2so4_rad_opt )
+    case ( h2so4_rad_opt_constant )
+      h2so4_mix_ratio_now = h2so4_mix_ratio
+      h2so4_well_mixed = .true.
+    case ( h2so4_rad_opt_profile, h2so4_rad_opt_prognostic )
+      h2so4_well_mixed = .false.
+    case default
+      h2so4_mix_ratio_now = 0.0_r_def
+      h2so4_well_mixed = .true.
+    end select
+
     ! Set MMR for HCFC22
     select case ( hcfc22_rad_opt )
     case ( hcfc22_rad_opt_off )
@@ -351,6 +410,18 @@ contains
                      hcfc22_clim_fcg_years,   &
                      hcfc22_clim_fcg_levls,   &
                      hcfc22_clim_fcg_rates )
+    end select
+
+    ! Set MMR for HCl
+    select case ( hcl_rad_opt )
+    case ( hcl_rad_opt_constant )
+      hcl_mix_ratio_now = hcl_mix_ratio
+      hcl_well_mixed = .true.
+    case ( hcl_rad_opt_profile )
+      hcl_well_mixed = .false.
+    case default
+      hcl_mix_ratio_now = 0.0_r_def
+      hcl_well_mixed = .true.
     end select
 
     ! Set MMR for HCN
@@ -387,6 +458,18 @@ contains
       he_well_mixed = .true.
     case ( he_rad_opt_prognostic, he_rad_opt_ancil )
       he_well_mixed = .false.
+    end select
+
+    ! Set MMR for HF
+    select case ( hf_rad_opt )
+    case ( hf_rad_opt_constant )
+      hf_mix_ratio_now = hf_mix_ratio
+      hf_well_mixed = .true.
+    case ( hf_rad_opt_profile )
+      hf_well_mixed = .false.
+    case default
+      hf_mix_ratio_now = 0.0_r_def
+      hf_well_mixed = .true.
     end select
 
     ! Set MMR for HFC134a
@@ -555,6 +638,18 @@ contains
       o3_well_mixed = .false.
     end select
 
+    ! Set MMR for OCS
+    select case ( ocs_rad_opt )
+    case ( ocs_rad_opt_constant )
+      ocs_mix_ratio_now = ocs_mix_ratio
+      ocs_well_mixed = .true.
+    case ( ocs_rad_opt_profile )
+      ocs_well_mixed = .false.
+    case default
+      ocs_mix_ratio_now = 0.0_r_def
+      ocs_well_mixed = .true.
+    end select
+
     ! Set MMR for Rb
     select case ( rb_rad_opt )
     case ( rb_rad_opt_off )
@@ -574,6 +669,30 @@ contains
       rb_well_mixed = .false.
     end select
 
+    ! Set MMR for S3
+    select case ( s3_rad_opt )
+    case ( s3_rad_opt_constant )
+      s3_mix_ratio_now = s3_mix_ratio
+      s3_well_mixed = .true.
+    case ( s3_rad_opt_profile )
+      s3_well_mixed = .false.
+    case default
+      s3_mix_ratio_now = 0.0_r_def
+      s3_well_mixed = .true.
+    end select
+
+    ! Set MMR for S4
+    select case ( s4_rad_opt )
+    case ( s4_rad_opt_constant )
+      s4_mix_ratio_now = s4_mix_ratio
+      s4_well_mixed = .true.
+    case ( s4_rad_opt_profile )
+      s4_well_mixed = .false.
+    case default
+      s4_mix_ratio_now = 0.0_r_def
+      s4_well_mixed = .true.
+    end select
+
     ! Set MMR for SO2
     select case ( so2_rad_opt )
     case ( so2_rad_opt_off )
@@ -591,6 +710,18 @@ contains
       so2_well_mixed = .true.
     case ( so2_rad_opt_prognostic, so2_rad_opt_ancil )
       so2_well_mixed = .false.
+    end select
+
+    ! Set MMR for SO
+    select case ( so_rad_opt )
+    case ( so_rad_opt_constant )
+      so_mix_ratio_now = so_mix_ratio
+      so_well_mixed = .true.
+    case ( so_rad_opt_profile )
+      so_well_mixed = .false.
+    case default
+      so_mix_ratio_now = 0.0_r_def
+      so_well_mixed = .true.
     end select
 
     ! Set MMR for TiO

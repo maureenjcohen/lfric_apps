@@ -104,12 +104,17 @@ module create_physics_prognostics_mod
   use radiative_gases_config_mod,     only : &
     ch4_rad_opt, ch4_rad_opt_ancil, ch4_rad_opt_prognostic, &
     co_rad_opt, co_rad_opt_ancil, co_rad_opt_prognostic, &
+    co_rad_opt_profile, &
     co2_rad_opt, co2_rad_opt_ancil, co2_rad_opt_prognostic, &
     cs_rad_opt, cs_rad_opt_ancil, cs_rad_opt_prognostic, &
     h2_rad_opt, h2_rad_opt_ancil, h2_rad_opt_prognostic, &
     h2o_rad_opt, h2o_rad_opt_ancil, h2o_rad_opt_prognostic, &
+    h2s_rad_opt, h2s_rad_opt_profile, &
+    h2so4_rad_opt, h2so4_rad_opt_profile, h2so4_rad_opt_prognostic, &
+    hcl_rad_opt, hcl_rad_opt_profile, &
     hcn_rad_opt, hcn_rad_opt_ancil, hcn_rad_opt_prognostic, &
     he_rad_opt, he_rad_opt_ancil, he_rad_opt_prognostic, &
+    hf_rad_opt, hf_rad_opt_profile, &
     k_rad_opt, k_rad_opt_ancil, k_rad_opt_prognostic, &
     li_rad_opt, li_rad_opt_ancil, li_rad_opt_prognostic, &
     n2_rad_opt, n2_rad_opt_ancil, n2_rad_opt_prognostic, &
@@ -118,8 +123,12 @@ module create_physics_prognostics_mod
     nh3_rad_opt, nh3_rad_opt_ancil, nh3_rad_opt_prognostic, &
     o2_rad_opt, o2_rad_opt_ancil, o2_rad_opt_prognostic, &
     o3_rad_opt, o3_rad_opt_prognostic, &
+    ocs_rad_opt, ocs_rad_opt_profile, &
     rb_rad_opt, rb_rad_opt_ancil, rb_rad_opt_prognostic, &
+    s3_rad_opt, s3_rad_opt_profile, &
+    s4_rad_opt, s4_rad_opt_profile, &
     so2_rad_opt, so2_rad_opt_ancil, so2_rad_opt_prognostic, &
+    so_rad_opt, so_rad_opt_profile, &
     tio_rad_opt, tio_rad_opt_ancil, tio_rad_opt_prognostic, &
     vo_rad_opt, vo_rad_opt_ancil, vo_rad_opt_prognostic
   use formulation_config_mod,         only : moisture_formulation,    &
@@ -171,6 +180,8 @@ contains
     logical(l_def) :: is_empty
     logical(l_def) :: is_rad ! Flag for chemistry fields
                              ! that are radiatively active
+    logical(l_def) :: is_profile ! Flag for chemistry fields that
+                                 ! radiation reads from a profile
     logical(l_def) :: sst_pert_flag
     character(len=str_def) :: mesh_name
 #endif
@@ -1221,8 +1232,9 @@ contains
       ckp=(checkpoint_flag .or. is_rad)))
     is_rad = ( (co_rad_opt == co_rad_opt_ancil) .or. &
                (co_rad_opt == co_rad_opt_prognostic) )
+    is_profile = (co_rad_opt == co_rad_opt_profile)
     call processor%apply(make_spec('co', main%chemistry, &
-      empty=(is_empty .and. .not. is_rad), &
+      empty=(is_empty .and. .not. (is_rad .or. is_profile)), &
       adv_coll=if_adv((advection_flag .or. &
       (co_rad_opt == co_rad_opt_prognostic)), adv%last_con), &
       ckp=(checkpoint_flag .or. is_rad)))
@@ -1343,7 +1355,9 @@ contains
       adv_coll=if_adv(advection_flag, adv%last_con), ckp=checkpoint_flag))
     call processor%apply(make_spec('csul', main%chemistry, empty=is_empty,     &
       adv_coll=if_adv(advection_flag, adv%last_con), ckp=checkpoint_flag))
-    call processor%apply(make_spec('h2s', main%chemistry, empty=is_empty,      &
+    is_profile = (h2s_rad_opt == h2s_rad_opt_profile)
+    call processor%apply(make_spec('h2s', main%chemistry, &
+      empty=(is_empty .and. .not. is_profile), &
       adv_coll=if_adv(advection_flag, adv%last_con), ckp=checkpoint_flag))
     call processor%apply(make_spec('so3', main%chemistry, empty=is_empty,      &
       adv_coll=if_adv(advection_flag, adv%last_con), ckp=checkpoint_flag))
@@ -1436,6 +1450,16 @@ contains
       empty=(.not. is_rad), &
       adv_coll=if_adv((vo_rad_opt == vo_rad_opt_prognostic), adv%last_con), &
       ckp=is_rad))
+    call processor%apply(make_spec('hf', main%chemistry, &
+      empty=(hf_rad_opt /= hf_rad_opt_profile)))
+    call processor%apply(make_spec('ocs', main%chemistry, &
+      empty=(ocs_rad_opt /= ocs_rad_opt_profile)))
+    call processor%apply(make_spec('s3', main%chemistry, &
+      empty=(s3_rad_opt /= s3_rad_opt_profile)))
+    call processor%apply(make_spec('s4', main%chemistry, &
+      empty=(s4_rad_opt /= s4_rad_opt_profile)))
+    call processor%apply(make_spec('so', main%chemistry, &
+      empty=(so_rad_opt /= so_rad_opt_profile)))
 
 
     ! RO2 class of species, not advected if l_ukca_ro2_ntp = true
@@ -1476,7 +1500,9 @@ contains
       adv_coll=if_adv(advection_flag, adv%last_con), ckp=checkpoint_flag))
     call processor%apply(make_spec('bro', main%chemistry, empty=is_empty,      &
       adv_coll=if_adv(advection_flag, adv%last_con), ckp=checkpoint_flag))
-    call processor%apply(make_spec('hcl', main%chemistry, empty=is_empty,      &
+    is_profile = (hcl_rad_opt == hcl_rad_opt_profile)
+    call processor%apply(make_spec('hcl', main%chemistry, &
+      empty=(is_empty .and. .not. is_profile), &
       adv_coll=if_adv(advection_flag, adv%last_con), ckp=checkpoint_flag))
     call processor%apply(make_spec('iso2', main%chemistry, empty=is_empty,     &
       adv_coll=if_adv(advection_flag, adv%last_con), ckp=checkpoint_flag))
@@ -1538,7 +1564,10 @@ contains
       adv_coll=if_adv((advection_flag .or. &
       (so2_rad_opt == so2_rad_opt_prognostic)), adv%last_con), &
       ckp=(checkpoint_flag .or. is_rad)))
-    call processor%apply(make_spec('h2so4', main%chemistry, empty=is_empty,    &
+    is_profile = (h2so4_rad_opt == h2so4_rad_opt_profile)
+    is_rad = (h2so4_rad_opt == h2so4_rad_opt_prognostic)
+    call processor%apply(make_spec('h2so4', main%chemistry, &
+      empty=(is_empty .and. .not. (is_rad .or. is_profile)), &
         adv_coll=if_adv(advection_flag, adv%last_con), ckp=checkpoint_flag))
     call processor%apply(make_spec('dmso', main%chemistry, empty=is_empty,     &
         adv_coll=if_adv(advection_flag, adv%last_con), ckp=checkpoint_flag))

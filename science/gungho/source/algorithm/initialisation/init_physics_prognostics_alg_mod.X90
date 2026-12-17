@@ -10,7 +10,8 @@ module init_physics_prognostics_alg_mod
   use config_mod,                       only : config_type
   use field_collection_mod,             only : field_collection_type
 #ifdef UM_PHYSICS
-  use init_radiation_fields_alg_mod,    only : init_radiation_fields_alg
+  use init_radiation_fields_alg_mod,    only : init_radiation_fields_alg, &
+                                               init_gas_profile_fields_alg
   use init_microphysics_fields_alg_mod, only : init_microphysics_fields_alg
   use init_electric_fields_alg_mod,     only : init_electric_fields_alg
   use init_orography_fields_alg_mod,    only : init_orography_fields_alg
@@ -141,6 +142,8 @@ contains
            ( chem_scheme == chem_scheme_flexchem ) ) then
         call init_chemistry_fields_alg(chemistry_fields)
       end if
+      ! Prescribed gas profiles replace any value set above
+      call init_gas_profile_fields_alg(config, chemistry_fields)
       call init_aerosol_fields_alg(aerosol_fields)
 
       call init_stph_fields_alg(stph_fields)

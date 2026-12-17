@@ -109,9 +109,14 @@ subroutine socrates_init()
     cs_rad_opt, cs_rad_opt_off, &
     h2_rad_opt, h2_rad_opt_off, &
     h2o_rad_opt, h2o_rad_opt_off, &
+    h2s_rad_opt, h2s_rad_opt_constant, h2s_rad_opt_profile, &
+    h2so4_rad_opt, h2so4_rad_opt_constant, h2so4_rad_opt_profile, &
+    h2so4_rad_opt_prognostic, &
     hcfc22_rad_opt, hcfc22_rad_opt_off, &
+    hcl_rad_opt, hcl_rad_opt_constant, hcl_rad_opt_profile, &
     hcn_rad_opt, hcn_rad_opt_off, &
     he_rad_opt, he_rad_opt_off, &
+    hf_rad_opt, hf_rad_opt_constant, hf_rad_opt_profile, &
     hfc134a_rad_opt, hfc134a_rad_opt_off, &
     k_rad_opt, k_rad_opt_off, &
     li_rad_opt, li_rad_opt_off, &
@@ -121,8 +126,12 @@ subroutine socrates_init()
     nh3_rad_opt, nh3_rad_opt_off, &
     o2_rad_opt, o2_rad_opt_off, &
     o3_rad_opt, o3_rad_opt_off, &
+    ocs_rad_opt, ocs_rad_opt_constant, ocs_rad_opt_profile, &
     rb_rad_opt, rb_rad_opt_off, &
+    s3_rad_opt, s3_rad_opt_constant, s3_rad_opt_profile, &
+    s4_rad_opt, s4_rad_opt_constant, s4_rad_opt_profile, &
     so2_rad_opt, so2_rad_opt_off, &
+    so_rad_opt, so_rad_opt_constant, so_rad_opt_profile, &
     tio_rad_opt, tio_rad_opt_off, &
     vo_rad_opt, vo_rad_opt_off
   use rad_ccf, only: set_socrates_constants
@@ -155,9 +164,13 @@ subroutine socrates_init()
   logical(l_def) :: l_cs
   logical(l_def) :: l_h2
   logical(l_def) :: l_h2o
+  logical(l_def) :: l_h2s
+  logical(l_def) :: l_h2so4
   logical(l_def) :: l_hcfc22
+  logical(l_def) :: l_hcl
   logical(l_def) :: l_hcn
   logical(l_def) :: l_he
+  logical(l_def) :: l_hf
   logical(l_def) :: l_hfc134a
   logical(l_def) :: l_k
   logical(l_def) :: l_li
@@ -167,8 +180,12 @@ subroutine socrates_init()
   logical(l_def) :: l_nh3
   logical(l_def) :: l_o2
   logical(l_def) :: l_o3
+  logical(l_def) :: l_ocs
   logical(l_def) :: l_rb
+  logical(l_def) :: l_s3
+  logical(l_def) :: l_s4
   logical(l_def) :: l_so2
+  logical(l_def) :: l_so
   logical(l_def) :: l_tio
   logical(l_def) :: l_vo
   l_cfc11 = (cfc11_rad_opt /= cfc11_rad_opt_off)
@@ -180,9 +197,18 @@ subroutine socrates_init()
   l_cs = (cs_rad_opt /= cs_rad_opt_off)
   l_h2 = (h2_rad_opt /= h2_rad_opt_off)
   l_h2o = (h2o_rad_opt /= h2o_rad_opt_off)
+  l_h2s = ((h2s_rad_opt == h2s_rad_opt_constant) .or. &
+           (h2s_rad_opt == h2s_rad_opt_profile))
+  l_h2so4 = ((h2so4_rad_opt == h2so4_rad_opt_constant) .or. &
+             (h2so4_rad_opt == h2so4_rad_opt_profile) .or. &
+             (h2so4_rad_opt == h2so4_rad_opt_prognostic))
   l_hcfc22 = (hcfc22_rad_opt /= hcfc22_rad_opt_off)
+  l_hcl = ((hcl_rad_opt == hcl_rad_opt_constant) .or. &
+           (hcl_rad_opt == hcl_rad_opt_profile))
   l_hcn = (hcn_rad_opt /= hcn_rad_opt_off)
   l_he = (he_rad_opt /= he_rad_opt_off)
+  l_hf = ((hf_rad_opt == hf_rad_opt_constant) .or. &
+          (hf_rad_opt == hf_rad_opt_profile))
   l_hfc134a = (hfc134a_rad_opt /= hfc134a_rad_opt_off)
   l_k = (k_rad_opt /= k_rad_opt_off)
   l_li = (li_rad_opt /= li_rad_opt_off)
@@ -192,10 +218,38 @@ subroutine socrates_init()
   l_nh3 = (nh3_rad_opt /= nh3_rad_opt_off)
   l_o2 = (o2_rad_opt /= o2_rad_opt_off)
   l_o3 = (o3_rad_opt /= o3_rad_opt_off)
+  l_ocs = ((ocs_rad_opt == ocs_rad_opt_constant) .or. &
+           (ocs_rad_opt == ocs_rad_opt_profile))
   l_rb = (rb_rad_opt /= rb_rad_opt_off)
+  l_s3 = ((s3_rad_opt == s3_rad_opt_constant) .or. &
+          (s3_rad_opt == s3_rad_opt_profile))
+  l_s4 = ((s4_rad_opt == s4_rad_opt_constant) .or. &
+          (s4_rad_opt == s4_rad_opt_profile))
   l_so2 = (so2_rad_opt /= so2_rad_opt_off)
+  l_so = ((so_rad_opt == so_rad_opt_constant) .or. &
+          (so_rad_opt == so_rad_opt_profile))
   l_tio = (tio_rad_opt /= tio_rad_opt_off)
   l_vo = (vo_rad_opt /= vo_rad_opt_off)
+
+  ! Report the option of each gas whose setting may be absent from the
+  ! namelist, in which case it is off
+  call log_gas_option('H2S', h2s_rad_opt == h2s_rad_opt_constant, &
+                      h2s_rad_opt == h2s_rad_opt_profile)
+  call log_gas_option('H2SO4', h2so4_rad_opt == h2so4_rad_opt_constant, &
+                      h2so4_rad_opt == h2so4_rad_opt_profile, &
+                      h2so4_rad_opt == h2so4_rad_opt_prognostic)
+  call log_gas_option('HCl', hcl_rad_opt == hcl_rad_opt_constant, &
+                      hcl_rad_opt == hcl_rad_opt_profile)
+  call log_gas_option('HF', hf_rad_opt == hf_rad_opt_constant, &
+                      hf_rad_opt == hf_rad_opt_profile)
+  call log_gas_option('OCS', ocs_rad_opt == ocs_rad_opt_constant, &
+                      ocs_rad_opt == ocs_rad_opt_profile)
+  call log_gas_option('S3', s3_rad_opt == s3_rad_opt_constant, &
+                      s3_rad_opt == s3_rad_opt_profile)
+  call log_gas_option('S4', s4_rad_opt == s4_rad_opt_constant, &
+                      s4_rad_opt == s4_rad_opt_profile)
+  call log_gas_option('SO', so_rad_opt == so_rad_opt_constant, &
+                      so_rad_opt == so_rad_opt_profile)
 
   ! Set constants in the socrates modules
   call set_socrates_constants()
@@ -216,9 +270,13 @@ subroutine socrates_init()
       l_cs             = l_cs,                   &
       l_h2             = l_h2,                   &
       l_h2o            = l_h2o,                  &
+      l_h2s            = l_h2s,                  &
+      l_h2so4          = l_h2so4,                &
       l_hcfc22         = l_hcfc22,               &
+      l_hcl            = l_hcl,                  &
       l_hcn            = l_hcn,                  &
       l_he             = l_he,                   &
+      l_hf             = l_hf,                   &
       l_hfc134a        = l_hfc134a,              &
       l_k              = l_k,                    &
       l_li             = l_li,                   &
@@ -228,8 +286,12 @@ subroutine socrates_init()
       l_nh3            = l_nh3,                  &
       l_o2             = l_o2,                   &
       l_o3             = l_o3,                   &
+      l_ocs            = l_ocs,                  &
       l_rb             = l_rb,                   &
+      l_s3             = l_s3,                   &
+      l_s4             = l_s4,                   &
       l_so2            = l_so2,                  &
+      l_so             = l_so,                   &
       l_tio            = l_tio,                  &
       l_vo             = l_vo                    )
     call get_spectrum(                           &
@@ -252,9 +314,13 @@ subroutine socrates_init()
       l_cs             = l_cs,                   &
       l_h2             = l_h2,                   &
       l_h2o            = l_h2o,                  &
+      l_h2s            = l_h2s,                  &
+      l_h2so4          = l_h2so4,                &
       l_hcfc22         = l_hcfc22,               &
+      l_hcl            = l_hcl,                  &
       l_hcn            = l_hcn,                  &
       l_he             = l_he,                   &
+      l_hf             = l_hf,                   &
       l_hfc134a        = l_hfc134a,              &
       l_k              = l_k,                    &
       l_li             = l_li,                   &
@@ -264,8 +330,12 @@ subroutine socrates_init()
       l_nh3            = l_nh3,                  &
       l_o2             = l_o2,                   &
       l_o3             = l_o3,                   &
+      l_ocs            = l_ocs,                  &
       l_rb             = l_rb,                   &
+      l_s3             = l_s3,                   &
+      l_s4             = l_s4,                   &
       l_so2            = l_so2,                  &
+      l_so             = l_so,                   &
       l_tio            = l_tio,                  &
       l_vo             = l_vo                    )
     call get_spectrum(                           &
@@ -290,9 +360,13 @@ subroutine socrates_init()
     l_cs             = l_cs,                &
     l_h2             = l_h2,                &
     l_h2o            = l_h2o,               &
+    l_h2s            = l_h2s,               &
+    l_h2so4          = l_h2so4,             &
     l_hcfc22         = l_hcfc22,            &
+    l_hcl            = l_hcl,               &
     l_hcn            = l_hcn,               &
     l_he             = l_he,                &
+    l_hf             = l_hf,                &
     l_hfc134a        = l_hfc134a,           &
     l_k              = l_k,                 &
     l_li             = l_li,                &
@@ -302,8 +376,12 @@ subroutine socrates_init()
     l_nh3            = l_nh3,               &
     l_o2             = l_o2,                &
     l_o3             = l_o3,                &
+    l_ocs            = l_ocs,               &
     l_rb             = l_rb,                &
+    l_s3             = l_s3,                &
+    l_s4             = l_s4,                &
     l_so2            = l_so2,               &
+    l_so             = l_so,                &
     l_tio            = l_tio,               &
     l_vo             = l_vo                 )
   call get_spectrum(                        &
@@ -339,9 +417,13 @@ subroutine socrates_init()
     l_cs             = l_cs,                &
     l_h2             = l_h2,                &
     l_h2o            = l_h2o,               &
+    l_h2s            = l_h2s,               &
+    l_h2so4          = l_h2so4,             &
     l_hcfc22         = l_hcfc22,            &
+    l_hcl            = l_hcl,               &
     l_hcn            = l_hcn,               &
     l_he             = l_he,                &
+    l_hf             = l_hf,                &
     l_hfc134a        = l_hfc134a,           &
     l_k              = l_k,                 &
     l_li             = l_li,                &
@@ -351,8 +433,12 @@ subroutine socrates_init()
     l_nh3            = l_nh3,               &
     l_o2             = l_o2,                &
     l_o3             = l_o3,                &
+    l_ocs            = l_ocs,               &
     l_rb             = l_rb,                &
+    l_s3             = l_s3,                &
+    l_s4             = l_s4,                &
     l_so2            = l_so2,               &
+    l_so             = l_so,                &
     l_tio            = l_tio,               &
     l_vo             = l_vo                 )
   call get_spectrum(                        &
@@ -485,4 +571,36 @@ subroutine socrates_init()
   end if
 
 end subroutine socrates_init
+
+!> @brief Write the radiative option of a gas to the log
+!> @param[in] gas_name     Name of the gas
+!> @param[in] l_constant   The gas has a constant mixing ratio
+!> @param[in] l_profile    The gas follows a height profile
+!> @param[in] l_prognostic The gas is a prognostic field
+subroutine log_gas_option(gas_name, l_constant, l_profile, l_prognostic)
+
+  use log_mod, only: log_event, log_scratch_space, LOG_LEVEL_INFO
+
+  implicit none
+
+  character(len=*), intent(in) :: gas_name
+  logical(l_def), intent(in) :: l_constant
+  logical(l_def), intent(in) :: l_profile
+  logical(l_def), intent(in), optional :: l_prognostic
+
+  character(len=10) :: option
+
+  option = 'off'
+  if (l_constant) option = 'constant'
+  if (l_profile) option = 'profile'
+  if (present(l_prognostic)) then
+    if (l_prognostic) option = 'prognostic'
+  end if
+
+  write( log_scratch_space, '(A)' ) &
+    'Radiative gas ' // gas_name // ': ' // trim(option)
+  call log_event( log_scratch_space, LOG_LEVEL_INFO )
+
+end subroutine log_gas_option
+
 end module socrates_init_mod

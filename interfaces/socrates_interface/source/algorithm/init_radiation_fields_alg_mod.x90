@@ -17,11 +17,13 @@ module init_radiation_fields_alg_mod
   use fs_continuity_mod,               only: Wtheta
   use mesh_mod,                        only: mesh_type
   use sci_geometric_constants_mod,     only: get_height_fv
+  use log_mod,                         only: log_event, log_scratch_space, &
+                                             LOG_LEVEL_ERROR
 
   implicit none
 
   private
-  public :: init_radiation_fields_alg
+  public :: init_radiation_fields_alg, init_gas_profile_fields_alg
 
 contains
 
@@ -171,5 +173,133 @@ contains
                  setval_c(horizon_aspect,    0.0_r_def) )
 
   end subroutine init_radiation_fields_alg
+
+  !> @brief   Fills the field of each gas whose radiative option is a profile
+  !> @details The mass mixing ratio is interpolated linearly in height between
+  !>          the points of the profile and held at the end values outside it.
+  !>          Call this after every other initialisation of the chemistry
+  !>          fields, so that the profile is the value the model starts from.
+  !> @param[in]     config           Application namelist configuration object
+  !> @param[in,out] chemistry_fields Collection of fields for chemistry scheme
+  subroutine init_gas_profile_fields_alg(config, chemistry_fields)
+
+    use radiative_gases_config_mod, only: &
+      co_rad_opt, co_rad_opt_profile, &
+      co_profile_size, co_profile_heights, co_profile_data, &
+      h2s_rad_opt, h2s_rad_opt_profile, &
+      h2s_profile_size, h2s_profile_heights, h2s_profile_data, &
+      h2so4_rad_opt, h2so4_rad_opt_profile, &
+      h2so4_profile_size, h2so4_profile_heights, h2so4_profile_data, &
+      hcl_rad_opt, hcl_rad_opt_profile, &
+      hcl_profile_size, hcl_profile_heights, hcl_profile_data, &
+      hf_rad_opt, hf_rad_opt_profile, &
+      hf_profile_size, hf_profile_heights, hf_profile_data, &
+      ocs_rad_opt, ocs_rad_opt_profile, &
+      ocs_profile_size, ocs_profile_heights, ocs_profile_data, &
+      s3_rad_opt, s3_rad_opt_profile, &
+      s3_profile_size, s3_profile_heights, s3_profile_data, &
+      s4_rad_opt, s4_rad_opt_profile, &
+      s4_profile_size, s4_profile_heights, s4_profile_data, &
+      so_rad_opt, so_rad_opt_profile, &
+      so_profile_size, so_profile_heights, so_profile_data
+
+    implicit none
+
+    type(config_type),           intent(in)    :: config
+    type(field_collection_type), intent(inout) :: chemistry_fields
+
+    if ( co_rad_opt == co_rad_opt_profile ) then
+      call fill_profile_field( config, chemistry_fields, 'co', &
+        co_profile_size, co_profile_heights, co_profile_data )
+    end if
+    if ( h2s_rad_opt == h2s_rad_opt_profile ) then
+      call fill_profile_field( config, chemistry_fields, 'h2s', &
+        h2s_profile_size, h2s_profile_heights, h2s_profile_data )
+    end if
+    if ( h2so4_rad_opt == h2so4_rad_opt_profile ) then
+      call fill_profile_field( config, chemistry_fields, 'h2so4', &
+        h2so4_profile_size, h2so4_profile_heights, h2so4_profile_data )
+    end if
+    if ( hcl_rad_opt == hcl_rad_opt_profile ) then
+      call fill_profile_field( config, chemistry_fields, 'hcl', &
+        hcl_profile_size, hcl_profile_heights, hcl_profile_data )
+    end if
+    if ( hf_rad_opt == hf_rad_opt_profile ) then
+      call fill_profile_field( config, chemistry_fields, 'hf', &
+        hf_profile_size, hf_profile_heights, hf_profile_data )
+    end if
+    if ( ocs_rad_opt == ocs_rad_opt_profile ) then
+      call fill_profile_field( config, chemistry_fields, 'ocs', &
+        ocs_profile_size, ocs_profile_heights, ocs_profile_data )
+    end if
+    if ( s3_rad_opt == s3_rad_opt_profile ) then
+      call fill_profile_field( config, chemistry_fields, 's3', &
+        s3_profile_size, s3_profile_heights, s3_profile_data )
+    end if
+    if ( s4_rad_opt == s4_rad_opt_profile ) then
+      call fill_profile_field( config, chemistry_fields, 's4', &
+        s4_profile_size, s4_profile_heights, s4_profile_data )
+    end if
+    if ( so_rad_opt == so_rad_opt_profile ) then
+      call fill_profile_field( config, chemistry_fields, 'so', &
+        so_profile_size, so_profile_heights, so_profile_data )
+    end if
+
+  end subroutine init_gas_profile_fields_alg
+
+  !> @brief Fills one field from a height profile
+  !> @param[in]     config    Application namelist configuration object
+  !> @param[in,out] fields    Collection holding the field
+  !> @param[in]     name      Name of the field
+  !> @param[in]     n_points  Number of points in the profile
+  !> @param[in]     heights   Heights of the profile points (m)
+  !> @param[in]     values    Mass mixing ratio at the profile points (kg/kg)
+  subroutine fill_profile_field(config, fields, name, n_points, heights, values)
+
+    ! The kernel reads the profile from its own module variables
+    use profile_interp_kernel_mod, only: profile_interp_kernel_type, &
+                                         profile_size,               &
+                                         profile_data,               &
+                                         profile_heights
+
+    implicit none
+
+    type(config_type),           intent(in)    :: config
+    type(field_collection_type), intent(inout) :: fields
+    character(len=*),            intent(in)    :: name
+    integer(i_def),              intent(in)    :: n_points
+    real(r_def),                 intent(in)    :: heights(:)
+    real(r_def),                 intent(in)    :: values(:)
+
+    type(field_type), pointer :: field
+    type(field_type), pointer :: height
+    type(mesh_type),  pointer :: mesh
+    logical(kind=l_def)       :: profile_extrap
+
+    nullify(field, height, mesh)
+
+    if ( n_points < 1 .or. n_points > size(profile_data) .or. &
+         n_points > size(heights) .or. n_points > size(values) ) then
+      write( log_scratch_space, '(A,I0)' ) &
+        'Profile of ' // name // ' has an unusable number of points: ', n_points
+      call log_event( log_scratch_space, LOG_LEVEL_ERROR )
+    end if
+
+    call fields%get_field(name, field)
+
+    profile_size                = n_points
+    profile_data(1:n_points)    = values(1:n_points)
+    profile_heights(1:n_points) = heights(1:n_points)
+
+    if ( n_points == 1 ) then
+      call invoke( setval_c( field, profile_data(1) ) )
+    else
+      mesh => field%get_mesh()
+      height => get_height_fv(config, mesh, Wtheta)
+      profile_extrap = .true.
+      call invoke( profile_interp_kernel_type( field, height, profile_extrap ) )
+    end if
+
+  end subroutine fill_profile_field
 
 end module init_radiation_fields_alg_mod

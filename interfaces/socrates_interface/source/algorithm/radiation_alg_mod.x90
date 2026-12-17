@@ -244,6 +244,14 @@ subroutine radiation_alg(config, dtheta_rad, theta, exner, mr, moist_dyn,     &
   type( field_type ), pointer :: rb => null()
   type( field_type ), pointer :: tio => null()
   type( field_type ), pointer :: vo => null()
+  type( field_type ), pointer :: h2s => null()
+  type( field_type ), pointer :: h2so4 => null()
+  type( field_type ), pointer :: hcl => null()
+  type( field_type ), pointer :: hf => null()
+  type( field_type ), pointer :: ocs => null()
+  type( field_type ), pointer :: s3 => null()
+  type( field_type ), pointer :: s4 => null()
+  type( field_type ), pointer :: so => null()
 
   ! Local thermodynamic fields
   type( field_type ) :: d_mass
@@ -385,6 +393,14 @@ subroutine radiation_alg(config, dtheta_rad, theta, exner, mr, moist_dyn,     &
   call chemistry_fields%get_field('rb', rb)
   call chemistry_fields%get_field('tio', tio)
   call chemistry_fields%get_field('vo', vo)
+  call chemistry_fields%get_field('h2s', h2s)
+  call chemistry_fields%get_field('h2so4', h2so4)
+  call chemistry_fields%get_field('hcl', hcl)
+  call chemistry_fields%get_field('hf', hf)
+  call chemistry_fields%get_field('ocs', ocs)
+  call chemistry_fields%get_field('s3', s3)
+  call chemistry_fields%get_field('s4', s4)
+  call chemistry_fields%get_field('so', so)
   ! Special case: ozone
   call radiation_fields%get_field('ozone', o3)
   ! Special case: water
@@ -521,6 +537,7 @@ subroutine radiation_alg(config, dtheta_rad, theta, exner, mr, moist_dyn,     &
       stellar_irradiance_rts, orographic_correction_rts, &
       h2o, co2, o3, n2o, co, ch4, o2, so2, nh3, n2, h2, he, hcn, &
       cs, k, li, na, rb, tio, vo, &
+      h2s, h2so4, hcl, hf, ocs, s3, s4, so, &
       mr(imr_cl), mr_ice, n_ice, conv_frozen_number, &
       conv_liquid_mmr, conv_frozen_mmr, &
       radiative_cloud_fraction, radiative_conv_fraction, &
@@ -622,6 +639,7 @@ subroutine radiation_alg(config, dtheta_rad, theta, exner, mr, moist_dyn,     &
       t_layer_boundaries, d_mass, layer_heat_capacity, &
       h2o, co2, o3, n2o, co, ch4, o2, so2, nh3, n2, h2, he, hcn, &
       cs, k, li, na, rb, tio, vo, &
+      h2s, h2so4, hcl, hf, ocs, s3, s4, so, &
       mr(imr_cl), mr_ice, n_ice, conv_frozen_number, &
       conv_liquid_mmr, conv_frozen_mmr, &
       radiative_cloud_fraction, radiative_conv_fraction, &
