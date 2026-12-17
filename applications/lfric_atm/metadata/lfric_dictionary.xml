@@ -153,6 +153,11 @@
   <field id="rb" name="rb" long_name="mass_fraction_of_rubidium_in_air" unit="kg kg-1" grid_ref="full_level_face_grid" />
   <field id="tio" name="tio" long_name="mass_fraction_of_titanium_oxide_in_air" unit="kg kg-1" grid_ref="full_level_face_grid" />
   <field id="vo" name="vo" long_name="mass_fraction_of_vanadium_oxide_in_air" unit="kg kg-1" grid_ref="full_level_face_grid" />
+  <field id="hf" name="hf" long_name="mass_fraction_of_hydrogen_fluoride_in_air" unit="kg kg-1" grid_ref="full_level_face_grid" />
+  <field id="ocs" name="ocs" long_name="mass_fraction_of_carbonyl_sulfide_in_air" unit="kg kg-1" grid_ref="full_level_face_grid" />
+  <field id="s3" name="s3" long_name="mass_fraction_of_trisulfur_in_air" unit="kg kg-1" grid_ref="full_level_face_grid" />
+  <field id="s4" name="s4" long_name="mass_fraction_of_tetrasulfur_in_air" unit="kg kg-1" grid_ref="full_level_face_grid" />
+  <field id="so" name="so" long_name="mass_fraction_of_sulfur_monoxide_in_air" unit="kg kg-1" grid_ref="full_level_face_grid" />
   <field id="photol_rates" name="photol_rates" long_name="photolysis_rates" unit="s-1" operation="once" grid_ref="full_level_face_grid_photol_species" />
   <!-- aerosol fields -->
   <field id="emiss_bc_biofuel" name="emiss_bc_biofuel" long_name="tendency_of_atmosphere_mass_content_of_black_carbon_dry_aerosol_due_to_emission_from_biofuel_burning" unit="kg m-2 s-1" domain_ref="face" />

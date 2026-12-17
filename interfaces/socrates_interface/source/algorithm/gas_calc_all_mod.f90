@@ -380,6 +380,7 @@ contains
       h2s_mix_ratio_now = h2s_mix_ratio
       h2s_well_mixed = .true.
     case ( h2s_rad_opt_profile )
+      h2s_mix_ratio_now = 0.0_r_def
       h2s_well_mixed = .false.
     case default
       h2s_mix_ratio_now = 0.0_r_def
@@ -392,6 +393,7 @@ contains
       h2so4_mix_ratio_now = h2so4_mix_ratio
       h2so4_well_mixed = .true.
     case ( h2so4_rad_opt_profile, h2so4_rad_opt_prognostic )
+      h2so4_mix_ratio_now = 0.0_r_def
       h2so4_well_mixed = .false.
     case default
       h2so4_mix_ratio_now = 0.0_r_def
@@ -418,6 +420,7 @@ contains
       hcl_mix_ratio_now = hcl_mix_ratio
       hcl_well_mixed = .true.
     case ( hcl_rad_opt_profile )
+      hcl_mix_ratio_now = 0.0_r_def
       hcl_well_mixed = .false.
     case default
       hcl_mix_ratio_now = 0.0_r_def
@@ -466,6 +469,7 @@ contains
       hf_mix_ratio_now = hf_mix_ratio
       hf_well_mixed = .true.
     case ( hf_rad_opt_profile )
+      hf_mix_ratio_now = 0.0_r_def
       hf_well_mixed = .false.
     case default
       hf_mix_ratio_now = 0.0_r_def
@@ -644,6 +648,7 @@ contains
       ocs_mix_ratio_now = ocs_mix_ratio
       ocs_well_mixed = .true.
     case ( ocs_rad_opt_profile )
+      ocs_mix_ratio_now = 0.0_r_def
       ocs_well_mixed = .false.
     case default
       ocs_mix_ratio_now = 0.0_r_def
@@ -675,6 +680,7 @@ contains
       s3_mix_ratio_now = s3_mix_ratio
       s3_well_mixed = .true.
     case ( s3_rad_opt_profile )
+      s3_mix_ratio_now = 0.0_r_def
       s3_well_mixed = .false.
     case default
       s3_mix_ratio_now = 0.0_r_def
@@ -687,6 +693,7 @@ contains
       s4_mix_ratio_now = s4_mix_ratio
       s4_well_mixed = .true.
     case ( s4_rad_opt_profile )
+      s4_mix_ratio_now = 0.0_r_def
       s4_well_mixed = .false.
     case default
       s4_mix_ratio_now = 0.0_r_def
@@ -718,6 +725,7 @@ contains
       so_mix_ratio_now = so_mix_ratio
       so_well_mixed = .true.
     case ( so_rad_opt_profile )
+      so_mix_ratio_now = 0.0_r_def
       so_well_mixed = .false.
     case default
       so_mix_ratio_now = 0.0_r_def
